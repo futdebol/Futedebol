@@ -1,0 +1,987 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#5a141c">
+<title>FutDebol — Protótipo</title>
+<style>
+  :root { --bordo:#5a141c; --azul:#1d5fd1; --fundo:#111014; --painel:#1c1a20; --texto:#f5f2f3; --suave:#a9a2a8; --ouro:#ffd447; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:var(--fundo); color:var(--texto); font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; -webkit-tap-highlight-color:transparent; }
+  #app { width:100%; max-width:480px; margin:0 auto; padding:8px; display:flex; flex-direction:column; gap:8px; }
+  header { background:linear-gradient(135deg,var(--bordo),#2a0b10); border-radius:12px; padding:8px 10px; }
+  .linha { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  h1 { font-size:18px; font-style:italic; letter-spacing:.5px; }
+  h1 span { color:var(--ouro); }
+  .placar { display:flex; align-items:center; gap:6px; font-weight:800; font-size:18px; }
+  .time { font-size:11px; padding:3px 7px; border-radius:6px; border:1px solid #ffffff55; white-space:nowrap; }
+  .tA { background:var(--bordo); } .tB { background:var(--azul); }
+  .info { margin-top:6px; flex-wrap:wrap; font-size:12px; justify-content:flex-start; }
+  .badge { background:#00000066; border-radius:20px; padding:3px 9px; }
+  #dica { font-size:13px; min-height:36px; background:var(--painel); border-radius:8px; padding:6px 10px; display:flex; align-items:center; }
+  #dica.erro { background:#7a1f1f; }
+  /* Campo: largura explícita + proporção 10:14 (nunca colapsa) */
+  #campo { position:relative; width:100%; width:max(260px, min(100%, calc((100vh - 340px) * 10 / 14))); max-width:480px; aspect-ratio:10/14; margin:0 auto; border-radius:10px; overflow:hidden; background:#0d2a17; }
+  canvas { display:block; width:100%; height:100%; touch-action:none; cursor:pointer; }
+  #banner { position:absolute; left:8%; right:8%; top:42%; background:var(--bordo); border:3px solid var(--ouro); border-radius:14px; text-align:center; padding:14px; font-size:24px; font-weight:900; pointer-events:none; display:none; }
+  #contagem { position:absolute; top:6px; right:6px; min-width:44px; height:44px; border-radius:22px; background:#000c; border:3px solid var(--ouro); font-size:22px; font-weight:900; display:none; align-items:center; justify-content:center; pointer-events:none; }
+  #contagem.fim { border-color:#ff3b3b; color:#ff6b6b; }
+  #falha { display:none; background:#7a1f1f; border:2px solid #fff; border-radius:8px; padding:12px; font-size:14px; }
+  .controles { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  button { font:inherit; font-weight:700; font-size:14px; color:var(--texto); background:var(--painel); border:1px solid #ffffff30; border-radius:10px; padding:11px 8px; cursor:pointer; }
+  button:disabled { opacity:.35; cursor:default; }
+  #btFinal:not(:disabled) { background:var(--ouro); color:#1a1200; border-color:var(--ouro); }
+  #btDesfazer { grid-column:1 / -1; }
+  #btAvancar { background:var(--bordo); }
+  details { background:var(--painel); border-radius:10px; padding:8px 10px; font-size:12px; }
+  summary { cursor:pointer; font-weight:700; }
+  #log { list-style:none; max-height:160px; overflow:auto; margin-top:6px; color:var(--suave); }
+  #log li { padding:3px 0; border-bottom:1px solid #ffffff14; }
+</style>
+</head>
+<body>
+<main id="app">
+  <header>
+    <div class="linha">
+      <h1>Fut<span>Debol</span></h1>
+      <div class="placar"><span class="time tA">Time A</span><span id="golsA">0</span>×<span id="golsB">0</span><span class="time tB">Time B</span></div>
+    </div>
+    <div class="linha info">
+      <span class="badge" id="crono">1º T 05:00</span>
+      <span class="badge" id="fase">Carregando</span>
+      <span class="badge" id="movs"></span>
+      <span class="badge" id="posse"></span>
+    </div>
+  </header>
+  <div class="linha" style="font-size:13px"><span id="rede">Conectando…</span><button id="btConvite">🔗 Convidar</button></div>
+  <div id="falha" role="alert"></div>
+  <div id="dica" aria-live="polite"></div>
+  <div id="campo">
+    <canvas id="cv" aria-label="Campo de FutDebol"></canvas>
+    <div id="banner"></div>
+    <div id="contagem" role="timer"></div>
+  </div>
+  <div class="controles">
+    <button id="btDesfazer" disabled>↶ Desfazer movimento</button>
+    <button id="btFinal" disabled>⚽ Finalizar (Coloque-se!)</button>
+    <button id="btAvancar">Avançar Fase ▶</button>
+    <button id="btReiniciar">↺ Reiniciar Partida</button>
+    <button id="btSom">🔊 Som: ligado</button>
+  </div>
+  <details><summary>Log de lances</summary><ul id="log"></ul></details>
+</main>
+
+<script>
+"use strict";
+/* ====================== 1. CONFIGURAÇÃO ====================== */
+const CFG = {
+  COLS: 10, ROWS: 14,
+  MX: 0.8, MY: 1.12,            // margens (em casas) ao redor do campo
+  R_BONECO: 0.204, R_BOLA: 0.2,  // bonecos 40% menores
+  GOL_E: 3.5, GOL_D: 6.5,       // traves (3 casas = 21 cm)
+  FUNDO_GOL: 0.85,
+  ATRITO: 6,                    // desaceleração de rolagem (casas/s²)
+  V_MAX: 13,                    // velocidade do peteleco máximo
+  V_SAIDA: 4,                   // acima disso a bola cruza a linha; abaixo, quica
+  PASSO: 1 / 480,               // sub-passo fixo (8 por quadro a 60 Hz)
+  DIAGONAL: true,               // movimento também na diagonal
+  ZONA_MORTA: 0.45, ARRASTE_MAX: 3.5,
+  CICLOS_IMPASSE: 4,
+  DURACAO_TEMPO: 300,           // segundos por tempo (2 tempos)
+  T_MOV: 10, T_CHUTE: 10
+};
+const NOME = { A: "Time A", B: "Time B" };
+const COR  = { A: "#7a1b27", B: "#1d5fd1" };
+const outro = t => (t === "A" ? "B" : "A");
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const $ = id => document.getElementById(id);
+
+/* ====================== 2. ESTADO ====================== */
+let S;                                   // estado da partida
+let tela = { ctx: null, u: 30, w: 0, h: 0 };
+let mira = null;                         // {x,y} do ponteiro durante o arraste
+let arrasto = null;                      // goleiro sendo arrastado
+let somLigado = true, audio = null, parado = false, ultimo = 0, timerBanner = 0, timerDica = 0;
+
+/* Formação padrão: Time A defende embaixo; Time B é o espelho */
+function formacaoPadrao() {
+  // 1 goleiro + 10 de linha
+  const base = [[4, 13], [1, 11], [3, 11], [6, 11], [8, 11], [1, 9], [3, 9], [6, 9], [8, 9], [3, 7], [6, 7]];
+  const bonecos = [];
+  ["A", "B"].forEach(t => base.forEach(([c, r], i) => bonecos.push({
+    id: t + (i + 1), time: t, num: i + 1, gk: i === 0,
+    c: t === "A" ? c : 9 - c, r: t === "A" ? r : 13 - r
+  })));
+  return bonecos;
+}
+
+function novaPartida() {
+  clearTimeout(timerBanner);
+  $("banner").style.display = "none";
+  $("log").textContent = "";
+  S = { bonecos: formacaoPadrao(), bola: novaBola(5, 7), gols: { A: 0, B: 0 }, posse: "A",
+        fase: "mov", etapa: 0, vez: "A", movidos: {}, hist: [], sel: null, disputa: 0, toques: [],
+        periodo: 1, resta: CFG.DURACAO_TEMPO, turno: 0, chave: "" };
+  mira = null; arrasto = null;
+  log("Partida pronta. Saída do Time A.");
+  S.fase = "pronto";
+  atualizarHUD();
+}
+
+/* ====================== 3. GRADE E REGRAS BÁSICAS ====================== */
+function novaBola(x, y) { return { x, y, vx: 0, vy: 0, saindo: false }; }
+const bonecoEm = (c, r) => S.bonecos.find(b => Math.floor(b.c + 0.5) === c && Math.floor(b.r + 0.5) === r);
+const noCampo = (c, r) => c >= 0 && c < CFG.COLS && r >= 0 && r < CFG.ROWS;
+
+/* Casa da bola. No ponto central (saída), vale a casa do lado de quem sai. */
+function casaBola(time) {
+  const { x, y } = S.bola;
+  if (x === 5 && y === 7) return time === "B" ? { c: 4, r: 6 } : { c: 5, r: 7 };
+  return { c: clamp(Math.floor(x), 0, 9), r: clamp(Math.floor(y), 0, 13) };
+}
+function donoDaBola(time) {
+  const k = casaBola(time), b = bonecoEm(k.c, k.r);
+  return b && b.time === time ? b : null;
+}
+const naArea = (time, c, r) => c >= 2 && c <= 7 && (time === "A" ? r >= 11 : r <= 2);
+const noProprioCampo = (time, r) => (time === "A" ? r >= 7 : r <= 6);
+
+/* Regra dos 3 movimentos: 1 boneco até 3 casas OU até 3 bonecos com 1 casa cada */
+function movimentosUsados() { return Object.values(S.movidos).reduce((a, n) => a + n, 0); }
+function podeMoverBoneco(b) {
+  if (b.time !== S.vez || b.time !== eu) return false;
+  if (S.fase === "disputa") return true;
+  const ids = Object.keys(S.movidos), usados = movimentosUsados();
+  if (usados >= 3) return false;
+  if (!ids.length) return true;
+  if (ids.length === 1 && ids[0] === b.id) return true;
+  return !S.movidos[b.id] && ids.every(id => S.movidos[id] === 1);
+}
+
+/* Casas de destino válidas (somente adjacentes e livres: nunca pula ninguém) */
+function destinos(b) {
+  const lista = [];
+  if (!b) return lista;
+  if (b.gk) return lista;                       // goleiro não usa casas (ver moverGoleiro)
+  if (S.fase === "form") {
+    for (let c = 0; c < CFG.COLS; c++) for (let r = 0; r < CFG.ROWS; r++) {
+      if (noProprioCampo(b.time, r) && !bonecoEm(c, r)) lista.push({ c, r });
+    }
+    return lista;
+  }
+  if ((S.fase !== "mov" && S.fase !== "disputa") || !podeMoverBoneco(b)) return lista;
+  for (let dc = -1; dc <= 1; dc++) for (let dr = -1; dr <= 1; dr++) {
+    if ((!dc && !dr) || (!CFG.DIAGONAL && dc && dr)) continue;
+    const c = b.c + dc, r = b.r + dr;
+    if (noCampo(c, r) && !bonecoEm(c, r)) lista.push({ c, r });
+  }
+  return lista;
+}
+
+/* Goleiro não gasta movimentos; fica travado com a bola rolando ou no chute */
+function goleiroLivre(b) {
+  if (PARADAS.includes(S.fase) || S.fase === "rolando" || S.fase === "chute") return false;
+  return b.time === S.vez && b.time === eu;     // online: só o seu goleiro, na sua vez
+}
+/* Mantém o goleiro inteiro dentro da própria grande área (coordenadas do centro) */
+function limitarNaArea(time, x, y) {
+  const R = CFG.R_BONECO, y0 = time === "A" ? 11 : 0;
+  return { x: clamp(x, 2 + R, 8 - R), y: clamp(y, y0 + R, y0 + 3 - R) };
+}
+function moverGoleiro(b, x, y) {
+  const p = limitarNaArea(b.time, x, y), c = Math.floor(p.x), r = Math.floor(p.y);
+  const outroAli = S.bonecos.find(d => d !== b && Math.floor(d.c + 0.5) === c && Math.floor(d.r + 0.5) === r);
+  if (outroAli) return erro("Há um jogador nesse quadrado.");
+  const k = casaBola(b.time), naBola = k.c === c && k.r === r;
+  if (naBola && S.vez !== b.time) return erro("Só na sua vez o goleiro pode ir até a bola.");
+  b.c = p.x - 0.5; b.r = p.y - 0.5;
+  S.sel = S.fase === "gk" ? b : null;
+  bip(320, 0.05);
+  if (S.fase === "disputa" && naBola) {
+    log("Goleiro do " + NOME[b.time] + " venceu a disputa de bola.");
+    novaRodada(b.time);
+  }
+  acomodarBola();
+  atualizarHUD();
+}
+
+/* ====================== 4. FLUXO DA PARTIDA ====================== */
+function novaRodada(time) {
+  Object.assign(S, { posse: time, fase: "mov", etapa: 0, vez: time, movidos: {}, hist: [], sel: null, disputa: 0 });
+  atualizarHUD();
+}
+
+function avancar() {
+  mira = null;
+  switch (S.fase) {
+    case "pronto":
+      log("Começa o 1º tempo!");
+      bip(988, 0.4);
+      novaRodada("A");
+      return;
+    case "intervalo":
+      S.periodo = 2; S.resta = CFG.DURACAO_TEMPO;
+      log("Começa o 2º tempo! Saída do Time B.");
+      bip(988, 0.4);
+      novaRodada("B");
+      return;
+    case "fim":
+      return;
+    case "mov":
+      S.sel = null; S.movidos = {}; S.hist = [];
+      if (S.etapa === 0) { S.etapa = 1; S.vez = outro(S.posse); }
+      else { S.fase = "toque"; S.vez = S.posse; }
+      break;
+    case "toque":
+      log(NOME[S.posse] + " abriu mão do toque.");
+      resolverRepouso(S.posse);
+      return;
+    case "gk":
+      S.fase = "chute"; S.vez = S.posse; S.sel = null;
+      log("Goleiro posicionado. " + NOME[S.posse] + " vai chutar.");
+      break;
+    case "disputa":
+      passarVezDisputa();
+      break;
+    case "form":
+      S.sel = null;
+      if (S.vez === S.posse) { S.vez = outro(S.posse); break; }
+      log("Formação confirmada. Saída do " + NOME[S.posse] + ".");
+      novaRodada(S.posse);
+      return;
+  }
+  atualizarHUD();
+}
+
+function finalizar() {
+  if (!podeFinalizar()) return;
+  const def = outro(S.posse);
+  const gk = S.bonecos.find(b => b.time === def && b.gk);
+  S.fase = "gk"; S.vez = def; S.sel = gk;
+  acomodarBola();
+  log("COLOQUE-SE! " + NOME[S.posse] + " vai finalizar.");
+  bip(880, 0.25);
+  atualizarHUD();
+}
+const podeFinalizar = () => eu === S.posse && (S.fase === "mov" || S.fase === "toque") && !!donoDaBola(S.posse);
+
+/* Desfaz o último movimento da vez atual (antes de avançar a fase) */
+const podeDesfazer = () => eu === S.vez && S.fase === "mov" && S.hist.length > 0;
+function desfazer() {
+  if (!podeDesfazer()) return;
+  const ult = S.hist[S.hist.length - 1];
+  if (bonecoEm(ult.c, ult.r)) return erro("A casa de origem está ocupada. Libere-a para desfazer.");
+  const h = S.hist.pop();
+  h.b.c = h.c; h.b.r = h.r; S.bola = h.bola;
+  if (!--S.movidos[h.b.id]) delete S.movidos[h.b.id];
+  S.sel = h.b;
+  acomodarBola();
+  atualizarHUD();
+}
+
+/* Explica por que o boneco não pode se mover agora */
+function motivoBloqueio() {
+  if (movimentosUsados() >= 3) return "Os 3 movimentos acabaram. Toque em Avançar Fase ou Desfazer.";
+  const andou = S.bonecos.find(d => S.movidos[d.id] > 1);
+  if (andou) return "O #" + andou.num + " andou 2 casas: só ele pode usar o movimento que resta.";
+  return "Esse boneco já andou. Escolha outro que ainda não se moveu.";
+}
+
+function moverPara(b, c, r) {
+  if (S.fase === "mov") S.hist.push({ b, c: b.c, r: b.r, bola: { ...S.bola } });
+  b.c = c; b.r = r;
+  bip(320, 0.05);
+  if (S.fase === "mov") {
+    S.movidos[b.id] = (S.movidos[b.id] || 0) + 1;
+    acomodarBola();
+    if (movimentosUsados() >= 3) S.sel = null;
+  } else if (S.fase === "disputa") {
+    const k = casaBola(S.vez);
+    if (k.c === c && k.r === r) {
+      log(NOME[b.time] + " #" + b.num + " venceu a disputa de bola.");
+      novaRodada(b.time);
+      acomodarBola();
+      return;
+    }
+    acomodarBola();
+    passarVezDisputa();
+  } else acomodarBola();
+  atualizarHUD();
+}
+
+function passarVezDisputa() {
+  S.vez = outro(S.vez); S.sel = null; S.disputa++;
+  if (S.disputa % (CFG.CICLOS_IMPASSE * 2) === 0) {
+    log("Aviso de impasse: " + S.disputa / 2 + " ciclos sem contato.");
+    avisar("Impasse! Leve um boneco até a casa pontilhada.", true);
+  }
+}
+
+/* A bola parou (ou o toque foi dispensado): decide a posse */
+function resolverRepouso(time) {
+  const k = casaBola(time), b = bonecoEm(k.c, k.r);
+  if (b && b.time === time) { log(NOME[time] + " mantém a posse (#" + b.num + ")."); novaRodada(time); }
+  else if (b) { log("Bola na casa do adversário: posse do " + NOME[b.time] + "."); novaRodada(b.time); }
+  else {
+    Object.assign(S, { posse: null, fase: "disputa", vez: outro(time), movidos: {}, sel: null, disputa: 0 });
+    log("Disputa de bola! Começa o " + NOME[S.vez] + ".");
+    atualizarHUD();
+  }
+}
+
+/* Reposição: coloca bola e boneco do time beneficiado na casa indicada */
+function repor(time, c, r, boneco) {
+  const ocupante = bonecoEm(c, r);
+  if (ocupante && ocupante !== boneco) {       // procura a casa livre mais próxima
+    const livres = [];
+    for (let i = 0; i < 10; i++) for (let j = 0; j < 14; j++) if (!bonecoEm(i, j)) livres.push([i, j]);
+    livres.sort((a, b) => Math.hypot(a[0] - c, a[1] - r) - Math.hypot(b[0] - c, b[1] - r));
+    [c, r] = livres[0];
+  }
+  boneco.c = c; boneco.r = r;
+  S.bola = novaBola(c + 0.82, r + (time === "A" ? 0.18 : 0.82));
+  acomodarBola();
+  novaRodada(time);
+}
+
+function bolaFora(time, x, y) {
+  const novo = outro(time);
+  const linha = () => S.bonecos.filter(b => b.time === novo && !b.gk);
+  const perto = (c, r) => linha().sort((a, b) => Math.hypot(a.c - c, a.r - r) - Math.hypot(b.c - c, b.r - r))[0];
+  let c, r, boneco, tipo;
+  if (x < 0 || x > 10) {
+    tipo = "Lateral"; c = x < 0 ? 0 : 9; r = clamp(Math.floor(y), 0, 13); boneco = perto(c, r);
+  } else {
+    const fundoDoNovo = novo === "A" ? y > 7 : y < 7;
+    if (fundoDoNovo) {
+      tipo = "Tiro de meta"; c = 4; r = novo === "A" ? 12 : 1;
+      boneco = S.bonecos.find(b => b.time === novo && b.gk);
+    } else {
+      tipo = "Escanteio"; c = x < 5 ? 0 : 9; r = y < 7 ? 0 : 13; boneco = perto(c, r);
+    }
+  }
+  log("Bola fora. " + tipo + " para o " + NOME[novo] + ".");
+  mostrarBanner(tipo.toUpperCase(), 1100);
+  repor(novo, c, r, boneco);
+}
+
+function marcarGol(autor) {                    // autor = time que pontuou
+  S.gols[autor]++;
+  const chutou = S.vez, desvios = S.toques.filter(b => b.time === chutou);
+  let texto = "GOL do " + NOME[autor] + "!";
+  if (autor !== chutou) texto += " (contra)";
+  else if (desvios.length) texto += " Com desvio em #" + desvios[desvios.length - 1].num + " do próprio time.";
+  log(texto);
+  mostrarBanner("⚽ GOL do " + NOME[autor] + "!", 2000);
+  bip(523, 0.15); bip(659, 0.15, 0.15); bip(784, 0.35, 0.3);
+  const saida = outro(autor);
+  Object.assign(S, { bonecos: formacaoPadrao(), bola: novaBola(5, 7), posse: saida, vez: saida,
+                     fase: "form", movidos: {}, sel: null });
+  atualizarHUD();
+}
+
+/* ====================== CRONÔMETRO E TEMPO DE JOGADA ====================== */
+const PARADAS = ["pronto", "intervalo", "fim"];
+const limiteDaJogada = () => ({ mov: CFG.T_MOV, disputa: CFG.T_MOV, gk: CFG.T_MOV,
+  toque: CFG.T_CHUTE, chute: CFG.T_CHUTE }[S.fase] || 0);
+let marca = 0, mostrado = "";
+
+function fimDoTempo() {
+  mira = null; arrasto = null;
+  bip(988, 0.6); bip(988, 0.6, 0.7);
+  Object.assign(S, { bonecos: formacaoPadrao(), bola: novaBola(5, 7), sel: null, movidos: {}, hist: [], disputa: 0 });
+  if (S.periodo === 1) {
+    Object.assign(S, { fase: "intervalo", posse: "B", vez: "B" });
+    log("Fim do 1º tempo.");
+    mostrarBanner("INTERVALO", 2500);
+  } else {
+    S.fase = "fim";
+    const { A, B } = S.gols;
+    const fim = A === B ? "Empate" : "Vitória do " + NOME[A > B ? "A" : "B"];
+    log("Fim de jogo. " + fim + " (" + A + " × " + B + ").");
+    mostrarBanner("FIM DE JOGO! " + fim, 6000);
+  }
+  atualizarHUD();
+}
+
+/* Estourou o tempo: a equipe perde a vez */
+function perdeuAVez() {
+  const time = S.vez;
+  mira = null; arrasto = null; S.sel = null;
+  log("Tempo esgotado! " + NOME[time] + " perdeu a vez.");
+  avisar("⏱ Tempo esgotado! " + NOME[time] + " perdeu a vez.", true);
+  bip(140, 0.4);
+  if (S.fase === "toque" || S.fase === "chute") novaRodada(outro(S.posse));
+  else avancar();                  // movimentos, goleiro ou disputa: passa adiante
+}
+
+function relogios() {
+  const agora = Date.now(), dt = marca ? (agora - marca) / 1000 : 0;
+  marca = agora;
+  const chave = [S.periodo, S.fase, S.vez, S.etapa, S.disputa, S.posse].join("|");
+  const nova = chave !== S.chave;
+  if (nova) { S.chave = chave; S.turno = limiteDaJogada(); }
+
+  const correndo = !PARADAS.includes(S.fase) && jogadores === 2;
+  if (correndo && S.fase !== "form") S.resta -= dt;
+  if (correndo && !nova && limiteDaJogada()) S.turno -= dt;
+
+  // Quem está na vez decide o estouro (o outro aparelho só após 3 s de atraso)
+  const decide = atraso => S.vez === eu || atraso <= -3;
+  // Chute em andamento ou finalização termina antes do apito
+  if (correndo && S.resta <= 0 && !["rolando", "gk", "chute"].includes(S.fase)) {
+    if (decide(S.resta)) fimDoTempo();
+  } else if (correndo && limiteDaJogada() && S.turno <= 0 && decide(S.turno)) perdeuAVez();
+
+  const resta = Math.max(0, Math.ceil(S.resta));
+  const texto = S.periodo + "º T " + String(Math.floor(resta / 60)).padStart(2, "0") + ":" + String(resta % 60).padStart(2, "0");
+  const seg = limiteDaJogada() ? Math.max(0, Math.ceil(S.turno)) : "";
+  if (texto + "/" + seg === mostrado) return;
+  mostrado = texto + "/" + seg;
+  $("crono").textContent = texto;
+  const c = $("contagem");
+  c.textContent = seg;
+  c.style.display = seg === "" ? "none" : "flex";
+  c.className = seg !== "" && seg <= 3 ? "fim" : "";
+  if (seg !== "" && seg > 0 && seg <= 3 && correndo) bip(660, 0.07);
+}
+
+/* ====================== 5. FÍSICA DA BOLA ====================== */
+/* Avança um sub-passo. Retorna null, "parou", "fora", "golCima" ou "golBaixo". */
+function passoBola(b, h, contatos) {
+  const R = CFG.R_BOLA;
+  let v = Math.hypot(b.vx, b.vy);
+  if (v <= CFG.ATRITO * h) { b.vx = b.vy = 0; return "parou"; }
+  const k = (v - CFG.ATRITO * h) / v;
+  b.vx *= k; b.vy *= k; v *= k;
+  b.x += b.vx * h; b.y += b.vy * h;
+
+  const naBoca = b.x > CFG.GOL_E && b.x < CFG.GOL_D;
+  if (naBoca && b.y < -R) return "golCima";
+  if (naBoca && b.y > 14 + R) return "golBaixo";
+
+  // Bordas: bola rápida sai; bola lenta quica suavemente
+  if (!b.saindo) {
+    const cruzaX = (b.x < R && b.vx < 0) || (b.x > 10 - R && b.vx > 0);
+    const cruzaY = !naBoca && ((b.y < R && b.vy < 0) || (b.y > 14 - R && b.vy > 0));
+    if ((cruzaX || cruzaY) && v > CFG.V_SAIDA) b.saindo = true;
+    else {
+      if (cruzaX) { b.x = clamp(b.x, R, 10 - R); b.vx *= -0.65; contatos && contatos.push("borda"); }
+      if (cruzaY) { b.y = clamp(b.y, R, 14 - R); b.vy *= -0.65; contatos && contatos.push("borda"); }
+    }
+  }
+  if (b.x < -R || b.x > 10 + R || (!naBoca && (b.y < -R || b.y > 14 + R))) return "fora";
+
+  // Traves e bonecos: colisão círculo-círculo com separação (push-out)
+  for (const gx of [CFG.GOL_E, CFG.GOL_D]) for (const gy of [0, 14]) colidir(b, gx, gy, 0.08, contatos, "trave");
+  for (const d of S.bonecos) colidir(b, d.c + 0.5, d.r + 0.5, CFG.R_BONECO, contatos, d);
+  return null;
+}
+
+function colidir(b, cx, cy, raio, contatos, alvo) {
+  const dx = b.x - cx, dy = b.y - cy, min = raio + CFG.R_BOLA;
+  const d = Math.hypot(dx, dy);
+  if (d >= min) return;
+  const nx = d ? dx / d : 0, ny = d ? dy / d : 1;
+  b.x = cx + nx * (min + 0.001); b.y = cy + ny * (min + 0.001);
+  const vn = b.vx * nx + b.vy * ny;
+  if (vn < 0) {
+    b.vx -= 1.75 * vn * nx; b.vy -= 1.75 * vn * ny;     // restituição 0,75
+    contatos && contatos.push(alvo);
+  }
+}
+
+const sobreposto = (x, y) => S.bonecos.find(d =>
+  Math.hypot(x - d.c - 0.5, y - d.r - 0.5) < CFG.R_BONECO + CFG.R_BOLA - 0.002);
+
+/* Se a bola ficar espremida, leva-a ao ponto livre mais próximo */
+function escapeIfSqueezed(b) {
+  if (!sobreposto(b.x, b.y)) return;
+  for (let raio = 0.05; raio < 3; raio += 0.05)
+    for (let i = 0; i < 24; i++) {
+      const a = i * Math.PI / 12;
+      const x = clamp(b.x + Math.cos(a) * raio, CFG.R_BOLA, 10 - CFG.R_BOLA);
+      const y = clamp(b.y + Math.sin(a) * raio, CFG.R_BOLA, 14 - CFG.R_BOLA);
+      if (!sobreposto(x, y)) { b.x = x; b.y = y; return; }
+    }
+}
+
+/* Após mover bonecos: afasta a bola sem tirá-la da casa dela */
+function acomodarBola() {
+  const b = S.bola;
+  if (!sobreposto(b.x, b.y)) return;
+  const c = clamp(Math.floor(b.x), 0, 9), r = clamp(Math.floor(b.y), 0, 13);
+  const opcoes = [];
+  for (let i = 1; i < 12; i++) for (let j = 1; j < 12; j++) {
+    const x = c + i / 12, y = r + j / 12;
+    if (x >= CFG.R_BOLA && x <= 10 - CFG.R_BOLA && y >= CFG.R_BOLA && y <= 14 - CFG.R_BOLA && !sobreposto(x, y))
+      opcoes.push([Math.hypot(x - b.x, y - b.y), x, y]);
+  }
+  opcoes.sort((a, z) => a[0] - z[0]);
+  if (opcoes.length) { b.x = opcoes[0][1]; b.y = opcoes[0][2]; }
+  else escapeIfSqueezed(b);
+}
+
+function chutar(vx, vy) {
+  S.bola.vx = vx; S.bola.vy = vy; S.bola.saindo = false;
+  S.finalizacao = S.fase === "chute";          // só o chute após "Coloque-se!" vale gol
+  S.toques = []; S.fase = "rolando"; S.sel = null; S.tempo = 0; S.resto = 0;
+  bip(180, 0.08);
+  atualizarHUD();
+}
+
+function atualizarBola(dt) {
+  if (S.fase !== "rolando") return;
+  S.resto += dt;
+  while (S.resto >= CFG.PASSO && S.fase === "rolando") {
+    S.resto -= CFG.PASSO; S.tempo += CFG.PASSO;
+    const contatos = [], time = S.vez;
+    let ev = passoBola(S.bola, CFG.PASSO, contatos);
+    for (const t of contatos) if (typeof t === "object") {
+      if (S.toques[S.toques.length - 1] !== t) {
+        S.toques.push(t);
+        log("Desvio em " + NOME[t.time] + " #" + t.num + ".");
+        bip(420, 0.04);
+      }
+    }
+    if (S.tempo > 8) ev = "parou";               // trava de segurança
+    if (ev && time !== eu) { S.bola.vx = S.bola.vy = 0; S.resto = 0; return; } // aguarda o resultado oficial
+    if ((ev === "golCima" || ev === "golBaixo") && !S.finalizacao) {
+      log("Gol anulado: faltou o \"Coloque-se!\".");
+      bolaFora(time, S.bola.x, S.bola.y);
+      mostrarBanner("GOL ANULADO", 2000);
+    } else if (ev === "golCima") marcarGol("A");
+    else if (ev === "golBaixo") marcarGol("B");
+    else if (ev === "fora") bolaFora(time, S.bola.x, S.bola.y);
+    else if (ev === "parou") {
+      const b = S.bola;
+      b.x = clamp(b.x, CFG.R_BOLA, 10 - CFG.R_BOLA);
+      b.y = clamp(b.y, CFG.R_BOLA, 14 - CFG.R_BOLA);
+      b.saindo = false; b.vx = b.vy = 0;
+      escapeIfSqueezed(b);
+      resolverRepouso(time);
+    }
+  }
+}
+
+/* ====================== 6. ENTRADA (mouse e toque) ====================== */
+function paraMundo(e) {
+  const q = $("cv").getBoundingClientRect();
+  return { x: (e.clientX - q.left) / q.width * (10 + 2 * CFG.MX) - CFG.MX,
+           y: (e.clientY - q.top) / q.height * (14 + 2 * CFG.MY) - CFG.MY };
+}
+
+function forcaMira() {
+  const dx = S.bola.x - mira.x, dy = S.bola.y - mira.y, d = Math.hypot(dx, dy);
+  const f = clamp((d - CFG.ZONA_MORTA) / (CFG.ARRASTE_MAX - CFG.ZONA_MORTA), 0, 1);
+  return { f, ux: d ? dx / d : 0, uy: d ? dy / d : 0, v: f ? 2 + f * (CFG.V_MAX - 2) : 0 };
+}
+
+function aoPressionar(e) {
+  if (parado || S.fase === "rolando") return;
+  if (S.vez !== eu) return erro("Aguarde: é a vez do " + NOME[S.vez] + ".");
+  if (PARADAS.includes(S.fase)) return avisar(S.fase === "fim" ? "Jogo encerrado. Reinicie para jogar de novo." : "Toque no botão para começar o tempo.");
+  const p = paraMundo(e);
+  const g = S.bonecos.find(d => d.gk && Math.hypot(p.x - d.c - 0.5, p.y - d.r - 0.5) < 0.5);
+  // Inicia o arraste do goleiro (na fase de toque, a bola tem prioridade se estiver mais perto)
+  if (g && g.gk && goleiroLivre(g) && !(S.fase === "toque" &&
+      Math.hypot(p.x - S.bola.x, p.y - S.bola.y) < Math.hypot(p.x - g.c - 0.5, p.y - g.r - 0.5))) {
+    arrasto = { b: g, p, ini: p, dx: g.c + 0.5 - p.x, dy: g.r + 0.5 - p.y, antes: S.sel };
+    S.sel = g;
+    try { $("cv").setPointerCapture(e.pointerId); } catch (_) {}
+    return;
+  }
+  if (S.fase === "toque" || S.fase === "chute") {
+    if (Math.hypot(p.x - S.bola.x, p.y - S.bola.y) < 1.2) {
+      mira = p;
+      try { $("cv").setPointerCapture(e.pointerId); } catch (_) {}
+    } else avisar("Comece o arraste em cima da bola.", true);
+    return;
+  }
+  const c = Math.floor(p.x), r = Math.floor(p.y);
+  if (!noCampo(c, r)) return;
+  const b = bonecoEm(c, r);
+  if (!b && S.sel && S.sel.gk) return moverGoleiro(S.sel, p.x, p.y);
+  if (b) {
+    if (S.fase === "gk" && !(b.gk && b.time === S.vez)) return erro("Só o goleiro do " + NOME[S.vez] + " pode se posicionar.");
+    if (b.time !== eu) return erro("Esse boneco é do seu adversário.");
+    if ((S.fase === "mov") && !podeMoverBoneco(b))
+      return erro(motivoBloqueio());
+    S.sel = S.sel === b && S.fase !== "gk" ? null : b;   // tocar de novo desmarca
+    atualizarHUD();
+    return;
+  }
+  if (!S.sel) return erro("Toque primeiro em um boneco.");
+  if (!destinos(S.sel).some(k => k.c === c && k.r === r)) {
+    return erro(S.fase === "gk" ? "O goleiro deve ficar dentro da área."
+      : S.fase === "form" ? "Fique no próprio campo."
+      : "Casa inválida: mova 1 casa adjacente e livre.");
+  }
+  moverPara(S.sel, c, r);
+}
+
+function aoArrastar(e) {
+  if (mira) mira = paraMundo(e);
+  if (arrasto) arrasto.p = paraMundo(e);
+}
+
+function aoSoltar(e) {
+  if (arrasto) {
+    const { b, antes, ini, dx, dy } = arrasto, p = paraMundo(e);
+    arrasto = null;
+    if (Math.hypot(p.x - ini.x, p.y - ini.y) < 0.15) {   // foi só um toque: marca/desmarca
+      S.sel = antes === b && S.fase !== "gk" ? null : b;
+      atualizarHUD();
+    } else { S.sel = b; moverGoleiro(b, p.x + dx, p.y + dy); }
+    return;
+  }
+  if (!mira) return;
+  mira = paraMundo(e);
+  const m = forcaMira();
+  mira = null;
+  if (m.v) chutar(m.ux * m.v, m.uy * m.v);
+  else avisar("Toque cancelado.");
+}
+
+/* ====================== 7. DESENHO ====================== */
+function redimensionar() {
+  const cv = $("cv");
+  const w = $("campo").clientWidth || 320;
+  const h = $("campo").clientHeight || w * 1.4;
+  const dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  tela = { ctx: cv.getContext("2d"), u: w / (10 + 2 * CFG.MX), w, h, dpr };
+}
+
+function circulo(g, x, y, r, cor, borda, esp) {
+  g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2);
+  if (cor) { g.fillStyle = cor; g.fill(); }
+  if (borda) { g.strokeStyle = borda; g.lineWidth = esp || 0.05; g.stroke(); }
+}
+
+function desenharCampo(g) {
+  g.fillStyle = "#0b2013"; g.fillRect(-CFG.MX, -CFG.MY, 10 + 2 * CFG.MX, 14 + 2 * CFG.MY);
+  for (let c = 0; c < 10; c++) for (let r = 0; r < 14; r++) {
+    g.fillStyle = (c + r) % 2 ? "#14522b" : "#175e31";
+    g.fillRect(c, r, 1, 1);
+  }
+  g.strokeStyle = "#ffffff1c"; g.lineWidth = 0.02; g.beginPath();
+  for (let c = 1; c < 10; c++) { g.moveTo(c, 0); g.lineTo(c, 14); }
+  for (let r = 1; r < 14; r++) { g.moveTo(0, r); g.lineTo(10, r); }
+  g.stroke();
+  // Gols com profundidade e rede
+  const larg = CFG.GOL_D - CFG.GOL_E;
+  for (const [y0, cor] of [[-CFG.FUNDO_GOL, COR.B], [14, COR.A]]) {
+    g.fillStyle = "#00000088"; g.fillRect(CFG.GOL_E, y0, larg, CFG.FUNDO_GOL);
+    g.strokeStyle = "#ffffff55"; g.lineWidth = 0.02; g.beginPath();
+    for (let x = CFG.GOL_E; x <= CFG.GOL_D + 0.01; x += 0.25) { g.moveTo(x, y0); g.lineTo(x, y0 + CFG.FUNDO_GOL); }
+    for (let y = 0; y <= CFG.FUNDO_GOL; y += 0.21) { g.moveTo(CFG.GOL_E, y0 + y); g.lineTo(CFG.GOL_D, y0 + y); }
+    g.stroke();
+    g.strokeStyle = cor; g.lineWidth = 0.14; g.strokeRect(CFG.GOL_E, y0, larg, CFG.FUNDO_GOL);
+  }
+  // Linhas oficiais
+  g.strokeStyle = "#fff"; g.lineWidth = 0.06;
+  g.strokeRect(0, 0, 10, 14);
+  g.beginPath(); g.moveTo(0, 7); g.lineTo(10, 7); g.stroke();
+  circulo(g, 5, 7, 1.5, null, "#fff", 0.06);
+  circulo(g, 5, 7, 0.14, "#fff");
+  g.strokeRect(2, 0, 6, 3); g.strokeRect(2, 11, 6, 3);
+  g.strokeRect(3, 0, 4, 1); g.strokeRect(3, 13, 4, 1);
+  for (const x of [CFG.GOL_E, CFG.GOL_D]) for (const y of [0, 14]) circulo(g, x, y, 0.1, "#fff");
+}
+
+function desenharMarcas(g, t) {
+  if (S.fase === "gk") {
+    g.fillStyle = "#ffd44722"; g.fillRect(2, S.vez === "A" ? 11 : 0, 6, 3);
+  }
+  g.fillStyle = S.fase === "form" || S.fase === "gk" ? "#ffffff24" : "#ffd44766";
+  if (S.sel && S.sel.gk && goleiroLivre(S.sel)) {   // goleiro: a área inteira é livre
+    g.fillStyle = "#ffd44722"; g.fillRect(2, S.sel.time === "A" ? 11 : 0, 6, 3);
+    g.fillStyle = "#ffd44766";
+  }
+  for (const k of destinos(S.sel)) g.fillRect(k.c + 0.08, k.r + 0.08, 0.84, 0.84);
+  if (S.fase !== "rolando") {                   // casa atual da bola
+    const k = casaBola(S.posse || S.vez);
+    g.setLineDash([0.18, 0.12]); g.lineDashOffset = -t / 600;
+    g.strokeStyle = S.fase === "disputa" ? "#ffd447" : "#ffffffaa"; g.lineWidth = 0.07;
+    g.strokeRect(k.c + 0.04, k.r + 0.04, 0.92, 0.92);
+    g.setLineDash([]);
+  }
+}
+
+function desenharBonecos(g, t) {
+  const dono = S.posse && S.fase !== "rolando" ? donoDaBola(S.posse) : null;
+  for (const b of S.bonecos) {
+    const solto = arrasto && arrasto.b === b;   // goleiro segue o dedo
+    const pos = solto ? limitarNaArea(b.time, arrasto.p.x + arrasto.dx, arrasto.p.y + arrasto.dy) : { x: b.c + 0.5, y: b.r + 0.5 };
+    const { x, y } = pos, R = CFG.R_BONECO;
+    circulo(g, x + 0.04, y + 0.06, R, "#00000066");
+    circulo(g, x, y, R, COR[b.time], "#fff", 0.035);
+    if (b.gk) circulo(g, x, y, R + 0.06, null, "#ffd447", 0.06);
+    g.fillStyle = "#fff"; g.font = "bold 0.23px system-ui,sans-serif";
+    g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(String(b.num), x, y + 0.02);
+    if (S.sel === b) {
+      const p = (Math.sin(t / 180) + 1) / 2;
+      circulo(g, x, y, R + 0.08 + p * 0.1, null, "#ffd447", 0.07);
+    }
+    if (dono === b) {                            // indicador de posse
+      g.fillStyle = "#ffd447"; g.beginPath();
+      g.moveTo(x - 0.18, y - 0.66); g.lineTo(x + 0.18, y - 0.66); g.lineTo(x, y - 0.4);
+      g.closePath(); g.fill();
+    }
+  }
+}
+
+function desenharBola(g) {
+  const { x, y } = S.bola, R = CFG.R_BOLA;
+  circulo(g, x + 0.05, y + 0.07, R, "#00000077");
+  circulo(g, x, y, R, "#fff", "#111", 0.04);
+  circulo(g, x, y, R * 0.38, "#111");
+}
+
+/* Mira estilo sinuca: taco, trajetória simulada, seta e força */
+function desenharMira(g) {
+  if (!mira) return;
+  const m = forcaMira(), { x, y } = S.bola;
+  if (!m.v) { circulo(g, x, y, CFG.ZONA_MORTA, null, "#fff8", 0.05); return; }
+  const cor = `hsl(${Math.round(120 * (1 - m.f))},95%,55%)`;
+  const recuo = 0.35 + m.f * 1.2;
+  g.lineCap = "round";
+  g.strokeStyle = "#d9a35b"; g.lineWidth = 0.14; g.beginPath();
+  g.moveTo(x - m.ux * recuo, y - m.uy * recuo);
+  g.lineTo(x - m.ux * (recuo + 3), y - m.uy * (recuo + 3)); g.stroke();
+
+  // Previsão com a mesma física; mostra só um trecho após o 1º ricochete
+  const s = { x, y, vx: m.ux * m.v, vy: m.uy * m.v, saindo: false };
+  const pts = [[x, y]]; let depois = 0, bateu = false;
+  for (let i = 1; i < 2000; i++) {
+    const contatos = [], ev = passoBola(s, CFG.PASSO, contatos);
+    if (contatos.length) bateu = true;
+    if (bateu) depois += Math.hypot(s.vx, s.vy) * CFG.PASSO;
+    if (i % 8 === 0 || contatos.length || ev) pts.push([s.x, s.y]);
+    if (ev || depois > 1.4) break;
+  }
+  g.setLineDash([0.16, 0.2]); g.strokeStyle = "#fff"; g.lineWidth = 0.07; g.beginPath();
+  pts.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.stroke();
+  g.setLineDash([]);
+  if (pts.length > 1) {
+    const [ax, ay] = pts[pts.length - 2], [bx, by] = pts[pts.length - 1];
+    const a = Math.atan2(by - ay, bx - ax);
+    g.fillStyle = cor; g.beginPath(); g.moveTo(bx + Math.cos(a) * 0.25, by + Math.sin(a) * 0.25);
+    g.lineTo(bx + Math.cos(a + 2.5) * 0.3, by + Math.sin(a + 2.5) * 0.3);
+    g.lineTo(bx + Math.cos(a - 2.5) * 0.3, by + Math.sin(a - 2.5) * 0.3); g.closePath(); g.fill();
+  }
+  // Medidor de força (lado oposto à bola)
+  const mx = x < 5 ? 10.2 : -0.55;
+  g.fillStyle = "#000a"; g.fillRect(mx, 4.5, 0.35, 5);
+  g.fillStyle = cor; g.fillRect(mx, 9.5 - 5 * m.f, 0.35, 5 * m.f);
+  g.strokeStyle = "#fff"; g.lineWidth = 0.04; g.strokeRect(mx, 4.5, 0.35, 5);
+}
+
+function desenhar(t) {
+  const { ctx: g, u, w, h, dpr } = tela;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, w, h);
+  g.scale(u, u); g.translate(CFG.MX, CFG.MY);
+  desenharCampo(g); desenharMarcas(g, t); desenharBonecos(g, t); desenharBola(g); desenharMira(g);
+}
+
+/* ====================== 8. HUD, LOG E SOM ====================== */
+function textoDica() {
+  const v = NOME[S.vez];
+  switch (S.fase) {
+    case "mov": if (movimentosUsados() >= 3) return v + ": movimentos esgotados. Toque em Avançar Fase (ou Desfazer).";
+      return v + (S.etapa ? " (defesa)" : " (posse)") + ": mova até 3 casas ou avance.";
+    case "toque": return v + ": passe arrastando a bola. Gol só vale após Coloque-se!";
+    case "gk": return "COLOQUE-SE! " + v + " arrasta o goleiro na área e confirma.";
+    case "chute": return NOME[S.posse] + ": finalize arrastando a partir da bola.";
+    case "rolando": return "Bola rolando…";
+    case "pronto": return "Toque em Começar 1º tempo.";
+    case "intervalo": return "Intervalo. O Time B dá a saída no 2º tempo.";
+    case "fim": return "Fim de jogo: " + S.gols.A + " × " + S.gols.B + ".";
+    case "disputa": return "Disputa de bola! " + v + " move 1 boneco em 1 casa.";
+    case "form": return v + ": reorganize sua formação no seu campo e confirme.";
+  }
+  return "";
+}
+function atualizarHUD() {
+  const fases = { mov: "Movimentos", toque: "Peteleco", gk: "Coloque-se!", chute: "Finalização",
+                  rolando: "Bola rolando", pronto: "Aquecimento", intervalo: "Intervalo", fim: "Fim de jogo", disputa: "Disputa", form: "Formação" };
+  $("golsA").textContent = S.gols.A; $("golsB").textContent = S.gols.B;
+  $("fase").textContent = fases[S.fase] + " · " + (S.vez === eu ? "SUA VEZ" : NOME[S.vez]);
+  $("movs").textContent = S.fase === "mov" ? "Movimentos: " + (3 - movimentosUsados()) + "/3"
+    : S.fase === "disputa" ? "Movimentos: 1" : "Movimentos: —";
+  $("posse").textContent = "Posse: " + (S.posse ? NOME[S.posse] : "em disputa");
+  $("btFinal").disabled = !podeFinalizar();
+  $("btDesfazer").disabled = !podeDesfazer();
+  const bt = $("btAvancar");
+  bt.textContent = { gk: "Confirmar goleiro ✔", form: "Confirmar formação ✔",
+                     disputa: "Passar a vez ▶", toque: "Dispensar toque ▶", pronto: "Começar 1º tempo ▶",
+                     intervalo: "Começar 2º tempo ▶", fim: "Fim de jogo" }[S.fase] || "Avançar Fase ▶";
+  bt.disabled = S.vez !== eu || S.fase === "rolando" || S.fase === "chute" || S.fase === "fim" || (PARADAS.includes(S.fase) && jogadores < 2);
+  clearTimeout(timerDica);
+  $("dica").className = ""; $("dica").textContent = textoDica();
+}
+function avisar(msg, ehErro) {
+  clearTimeout(timerDica);
+  $("dica").className = ehErro ? "erro" : ""; $("dica").textContent = msg;
+  timerDica = setTimeout(() => { $("dica").className = ""; $("dica").textContent = textoDica(); }, 1800);
+}
+function erro(msg) { avisar(msg, true); bip(110, 0.12); }
+function log(msg) {
+  const li = document.createElement("li");
+  li.textContent = msg;
+  $("log").insertBefore(li, $("log").firstChild);
+}
+function mostrarBanner(msg, ms) {
+  const b = $("banner");
+  b.textContent = msg; b.style.display = "block";
+  clearTimeout(timerBanner);
+  timerBanner = setTimeout(() => (b.style.display = "none"), ms);
+}
+function bip(freq, dur, atraso) {
+  if (!somLigado) return;
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    audio = audio || new AC();
+    if (audio.state === "suspended") audio.resume();
+    const o = audio.createOscillator(), ganho = audio.createGain(), t = audio.currentTime + (atraso || 0);
+    o.frequency.value = freq;
+    ganho.gain.setValueAtTime(0.08, t); ganho.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(ganho); ganho.connect(audio.destination);
+    o.start(t); o.stop(t + dur);
+  } catch (_) { /* som é opcional */ }
+}
+
+/* ====================== 9. INICIALIZAÇÃO E LOOP ====================== */
+function falhar(e) {
+  parado = true;
+  const f = $("falha");
+  f.style.display = "block";
+  f.textContent = "O jogo encontrou um erro: " + (e && e.message || e) + ". Recarregue a página.";
+}
+const seguro = fn => (...args) => { try { fn(...args); } catch (e) { falhar(e); } };
+
+/* ====================== REDE ====================== */
+const aleatorio = () => Math.random().toString(36).slice(2, 10).padEnd(8, "0");
+let jogadores = 0, eu = null, ver = 0, assinatura = "", enviando = false, idJogador = aleatorio(), SALA;
+try {
+  idJogador = sessionStorage.getItem("fdId") || idJogador;
+  sessionStorage.setItem("fdId", idJogador);
+} catch (_) {}
+
+const pacote = () => ({ bonecos: S.bonecos, bola: S.bola, gols: S.gols, posse: S.posse, fase: S.fase,
+  periodo: S.periodo, resta: S.resta, turno: S.turno, chave: S.chave,
+  finalizacao: S.finalizacao,
+  etapa: S.etapa, vez: S.vez, movidos: S.movidos, disputa: S.disputa,
+  log: [...$("log").children].slice(0, 40).map(li => li.textContent) });
+/* Com a bola rolando, a posição não conta como mudança */
+const assinar = p => JSON.stringify({ ...p, resta: 0, turno: 0, ...(p.fase === "rolando" ? { bola: 0, log: 0 } : {}) });
+
+function aplicar(estado) {
+  const { log: linhas, ...resto } = estado;
+  if (S.gols.A + S.gols.B < resto.gols.A + resto.gols.B) { mostrarBanner("⚽ GOL!", 2000); bip(784, 0.35); }
+  Object.assign(S, resto, { sel: null, hist: [], toques: [], resto: 0, tempo: 0 });
+  mira = null; arrasto = null;
+  $("log").textContent = "";
+  linhas.slice().reverse().forEach(log);
+  assinatura = assinar(pacote());
+  atualizarHUD();
+}
+
+function sincronizar() {
+  if (!eu || enviando) return;
+  const p = pacote(), a = assinar(p);
+  if (a === assinatura) return;
+  enviando = true;
+  fetch("/estado", { method: "POST", body: JSON.stringify({ sala: SALA, id: idJogador, ver, estado: p }) })
+    .then(async res => {
+      const j = await res.json();
+      if (res.ok) { ver = j.ver; assinatura = a; }
+      else if (res.status === 409) { ver = j.ver; aplicar(j.estado); }
+      else conectar();                          // servidor reiniciou
+      enviando = false;
+    })
+    .catch(() => setTimeout(() => (enviando = false), 1500));
+}
+
+let fonte;
+function conectar() {
+  if (fonte) fonte.close();
+  fonte = new EventSource("/eventos?sala=" + SALA + "&id=" + idJogador);
+  fonte.onmessage = seguro(ev => {
+    const m = JSON.parse(ev.data);
+    if (m.tipo === "cheia") { fonte.close(); $("rede").textContent = "Sala cheia."; }
+    else if (m.tipo === "bemvindo") {
+      eu = m.time; ver = m.ver;
+      if (m.estado) aplicar(m.estado); else { assinatura = ""; atualizarHUD(); }
+    } else if (m.tipo === "estado" && m.ver > ver) { ver = m.ver; aplicar(m.estado); }
+    else if (m.tipo === "presenca") {
+      jogadores = m.jogadores;
+      $("rede").textContent = "Você é o " + NOME[eu] + " · " + (jogadores === 2 ? "adversário online 🟢" : "esperando adversário…");
+      atualizarHUD();
+    }
+  });
+  fonte.onerror = () => { jogadores = 0; $("rede").textContent = "Sem conexão. Tentando de novo…"; };
+}
+
+function iniciarRede() {
+  const q = new URLSearchParams(location.search);
+  SALA = (q.get("sala") || "").toLowerCase();
+  if (!/^[a-z0-9]{4,24}$/.test(SALA)) {
+    SALA = aleatorio();
+    history.replaceState(null, "", "?sala=" + SALA);
+  }
+  $("btConvite").addEventListener("click", () => {
+    const link = location.href;
+    if (navigator.share) navigator.share({ title: "FutDebol", url: link }).catch(() => {});
+    else prompt("Envie este link ao seu irmão:", link);
+  });
+  conectar();
+}
+
+function loop(t) {
+  if (parado) return;
+  try {
+    const dt = Math.min(0.05, ultimo ? (t - ultimo) / 1000 : 0);
+    ultimo = t;
+    relogios();
+    sincronizar();                              // antes da física: envia o chute
+    atualizarBola(dt);
+    sincronizar();
+    desenhar(t);
+    requestAnimationFrame(loop);
+  } catch (e) { falhar(e); }
+}
+
+try {
+  redimensionar();
+  novaPartida();
+  desenhar(0);                                   // primeiro frame imediato
+  const cv = $("cv");
+  cv.addEventListener("pointerdown", seguro(aoPressionar));
+  cv.addEventListener("pointermove", seguro(aoArrastar));
+  cv.addEventListener("pointerup", seguro(aoSoltar));
+  cv.addEventListener("pointercancel", () => { mira = null; arrasto = null; });
+  $("btDesfazer").addEventListener("click", seguro(desfazer));
+  $("btFinal").addEventListener("click", seguro(finalizar));
+  $("btAvancar").addEventListener("click", seguro(avancar));
+  $("btReiniciar").addEventListener("click", seguro(() => {
+    if (eu && confirm("Reiniciar a partida para os dois?")) { novaPartida(); atualizarHUD(); }
+  }));
+  $("btSom").addEventListener("click", () => {
+    somLigado = !somLigado;
+    $("btSom").textContent = somLigado ? "🔊 Som: ligado" : "🔇 Som: desligado";
+  });
+  const ajustar = seguro(() => { redimensionar(); desenhar(ultimo); });
+  if (window.ResizeObserver) new ResizeObserver(ajustar).observe($("campo"));
+  window.addEventListener("resize", ajustar);
+  window.addEventListener("orientationchange", () => setTimeout(ajustar, 200));
+  iniciarRede();
+  requestAnimationFrame(loop);
+} catch (e) { falhar(e); }
+</script>
+</body>
+</html>
