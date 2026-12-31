@@ -6,71 +6,140 @@
 <meta name="theme-color" content="#5a141c">
 <title>FutDebol — Protótipo</title>
 <style>
-  :root { --bordo:#5a141c; --azul:#1d5fd1; --fundo:#111014; --painel:#1c1a20; --texto:#f5f2f3; --suave:#a9a2a8; --ouro:#ffd447; }
+  :root { --bordo:#7a1b27; --azul:#1d5fd1; --fundo:#08131f; --painel:#112235; --texto:#f4f7fb; --suave:#93a6bb; --ouro:#ffd447; --verde:#18a455; }
   * { box-sizing:border-box; margin:0; padding:0; }
-  body { background:var(--fundo); color:var(--texto); font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; -webkit-tap-highlight-color:transparent; }
-  #app { width:100%; max-width:480px; margin:0 auto; padding:8px; display:flex; flex-direction:column; gap:8px; }
-  header { background:linear-gradient(135deg,var(--bordo),#2a0b10); border-radius:12px; padding:8px 10px; }
-  .linha { display:flex; align-items:center; justify-content:space-between; gap:8px; }
-  h1 { font-size:18px; font-style:italic; letter-spacing:.5px; }
-  h1 span { color:var(--ouro); }
-  .placar { display:flex; align-items:center; gap:6px; font-weight:800; font-size:18px; }
-  .time { font-size:11px; padding:3px 7px; border-radius:6px; border:1px solid #ffffff55; white-space:nowrap; }
+  html, body { height:100%; overflow:hidden; overscroll-behavior:none; }
+  body { background:radial-gradient(circle at 50% 0,#10243a,var(--fundo) 70%); color:var(--texto); font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; -webkit-tap-highlight-color:transparent; user-select:none; }
+  #app { height:100vh; height:100dvh; max-width:480px; margin:0 auto; display:flex; flex-direction:column; gap:6px; padding:6px 8px calc(6px + env(safe-area-inset-bottom)); }
+  button, input { font:inherit; color:var(--texto); }
+  button { font-weight:800; border:1px solid #ffffff24; border-radius:16px; background:var(--painel); cursor:pointer; touch-action:manipulation; transition:transform .08s, filter .15s; }
+  button:active:not(:disabled), a.grande:active { transform:scale(.96); filter:brightness(1.2); }
+  button:disabled { opacity:.4; cursor:default; }
+
+  /* Placar de TV */
+  #placar { display:grid; grid-template-columns:1fr auto 1fr 36px; align-items:center; gap:6px; background:linear-gradient(#152a42,#0d1b2b); border:1px solid #ffffff1f; border-radius:14px; padding:5px 6px; box-shadow:0 4px 14px #0007; }
+  .time { font-size:12px; font-weight:800; text-align:center; padding:7px 4px; border-radius:8px; white-space:nowrap; }
   .tA { background:var(--bordo); } .tB { background:var(--azul); }
-  .info { margin-top:6px; flex-wrap:wrap; font-size:12px; justify-content:flex-start; }
-  .badge { background:#00000066; border-radius:20px; padding:3px 9px; }
-  #dica { font-size:13px; min-height:36px; background:var(--painel); border-radius:8px; padding:6px 10px; display:flex; align-items:center; }
-  #dica.erro { background:#7a1f1f; }
-  /* Campo: largura explícita + proporção 10:14 (nunca colapsa) */
-  #campo { position:relative; width:100%; width:max(260px, min(100%, calc((100vh - 340px) * 10 / 14))); max-width:480px; aspect-ratio:10/14; margin:0 auto; border-radius:10px; overflow:hidden; background:#0d2a17; }
+  .centro { text-align:center; min-width:92px; }
+  .gols { font-size:28px; line-height:1; font-weight:900; font-variant-numeric:tabular-nums; }
+  #crono { font-size:11px; font-weight:800; color:var(--ouro); font-variant-numeric:tabular-nums; }
+  #btConfig { height:36px; border-radius:10px; font-size:17px; }
+
+  /* Barra de status */
+  #status { display:flex; justify-content:center; align-items:center; gap:8px; height:28px; flex:none; border-radius:9px; font-size:12px; white-space:nowrap; overflow:hidden; background:#3a4757; }
+  #status b { font-weight:900; letter-spacing:.5px; }
+  #status.minha { background:var(--verde); animation:pulso 1.4s ease-in-out infinite; }
+  #status.aquece { background:var(--ouro); color:#1d1500; }
+  @keyframes pulso { 50% { filter:brightness(1.3); box-shadow:0 0 14px #18a455aa; } }
+
+  /* Campo: maior retângulo 10:14 que couber no espaço livre */
+  #area { flex:1; min-height:0; display:flex; align-items:center; justify-content:center; container-type:size; position:relative; }
+  #campo { position:relative; width:100%; width:min(100cqw, calc(100cqh * 10 / 14)); aspect-ratio:10/14; border-radius:12px; overflow:hidden; background:#0d2a17; box-shadow:0 8px 26px #0009; }
   canvas { display:block; width:100%; height:100%; touch-action:none; cursor:pointer; }
-  #banner { position:absolute; left:8%; right:8%; top:42%; background:var(--bordo); border:3px solid var(--ouro); border-radius:14px; text-align:center; padding:14px; font-size:24px; font-weight:900; pointer-events:none; display:none; }
   #contagem { position:absolute; top:6px; right:6px; min-width:44px; height:44px; border-radius:22px; background:#000c; border:3px solid var(--ouro); font-size:22px; font-weight:900; display:none; align-items:center; justify-content:center; pointer-events:none; }
   #contagem.fim { border-color:#ff3b3b; color:#ff6b6b; }
-  #falha { display:none; background:#7a1f1f; border:2px solid #fff; border-radius:8px; padding:12px; font-size:14px; }
-  .controles { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
-  button { font:inherit; font-weight:700; font-size:14px; color:var(--texto); background:var(--painel); border:1px solid #ffffff30; border-radius:10px; padding:11px 8px; cursor:pointer; }
-  button:disabled { opacity:.35; cursor:default; }
-  #btFinal:not(:disabled) { background:var(--ouro); color:#1a1200; border-color:var(--ouro); }
-  #btDesfazer { grid-column:1 / -1; }
-  #btAvancar { background:var(--bordo); }
-  details { background:var(--painel); border-radius:10px; padding:8px 10px; font-size:12px; }
-  summary { cursor:pointer; font-weight:700; }
-  #log { list-style:none; max-height:160px; overflow:auto; margin-top:6px; color:var(--suave); }
+  #banner { position:absolute; left:8%; right:8%; top:42%; background:#0d1b2bf2; border:2px solid var(--ouro); border-radius:14px; text-align:center; padding:14px; font-size:22px; font-weight:900; pointer-events:none; display:none; }
+  #dica { position:absolute; left:10px; right:10px; bottom:10px; z-index:2; text-align:center; font-size:13px; font-weight:700; background:#0d1b2bf2; border:1px solid #ffffff33; border-radius:12px; padding:9px; pointer-events:none; opacity:0; transform:translateY(8px); transition:.2s; }
+  #dica.on { opacity:1; transform:none; } #dica.erro { background:#8a2222f2; }
+
+  /* Barra inferior */
+  #barra { display:flex; gap:8px; height:56px; flex:none; }
+  #barra button { flex:1; min-width:0; font-size:15px; line-height:1.15; }
+  #barra #btDesfazer { flex:0 0 58px; font-size:11px; }
+  #barra #btDesfazer:disabled, #barra #btFinal:disabled { display:none; }
+  #btAvancar { background:linear-gradient(#20b863,#128044); border-color:#4fe094; }
+  #btFinal.passe:not(:disabled) { background:linear-gradient(#4b8dff,#1d55b8); color:#fff; border-color:#8cb6ff; }
+  #btFinal:not(.passe):not(:disabled) { background:linear-gradient(#ffe27a,#f2bd14); color:#1a1200; border-color:#fff1b0; }
+  #barra #btFinal:not(.passe):not(:disabled) ~ #btAvancar { background:var(--painel); border-color:#ffffff24; font-size:13px; }
+
+  /* Telas sobrepostas */
+  .tela { position:fixed; inset:0; z-index:10; display:flex; overflow:auto; padding:22px; background:#06101acc; backdrop-filter:blur(7px); -webkit-backdrop-filter:blur(7px); transition:opacity .35s; }
+  .tela[hidden] { display:none; }
+  .tela.saindo { opacity:0; pointer-events:none; }
+  .caixa { margin:auto; width:100%; max-width:340px; display:flex; flex-direction:column; gap:12px; text-align:center; }
+  .cartao { background:linear-gradient(#14283f,#0c1a2a); border:1px solid #ffffff22; border-radius:22px; padding:22px 18px; box-shadow:0 20px 50px #000b; }
+  .logo { font-size:54px; font-weight:900; font-style:italic; text-shadow:0 5px 0 var(--bordo),0 10px 24px #000; margin-bottom:18px; }
+  .logo span { color:var(--ouro); }
+  .grande { display:block; width:100%; min-height:56px; padding:15px 12px; font-size:17px; font-weight:800; border-radius:18px; text-decoration:none; color:var(--texto); background:var(--painel); border:1px solid #ffffff2e; }
+  .verde { background:linear-gradient(#22c069,#108245); border-color:#5ee89f; box-shadow:0 8px 22px #18a45555; }
+  .discreto { background:transparent; border-color:transparent; color:var(--suave); font-size:14px; padding:10px; }
+  #codigoCampo { display:flex; flex-direction:column; gap:8px; } #codigoCampo[hidden] { display:none; }
+  #inCodigo { width:100%; text-align:center; font-size:22px; font-weight:800; letter-spacing:3px; padding:13px; border-radius:14px; background:#08131f; border:2px solid var(--azul); user-select:text; }
+  #codigoSala { font-size:30px; font-weight:900; letter-spacing:6px; padding:18px 6px; border:3px dashed var(--azul); border-radius:16px; background:#08131f; overflow-wrap:anywhere; user-select:text; }
+  .aviso { font-size:13px; color:#ff9b9b; min-height:17px; }
+  details { text-align:left; background:#08131f; border-radius:12px; padding:10px; font-size:12px; }
+  summary { cursor:pointer; font-weight:800; }
+  #log { list-style:none; max-height:150px; overflow:auto; margin-top:6px; color:var(--suave); }
   #log li { padding:3px 0; border-bottom:1px solid #ffffff14; }
+  #gol { position:fixed; inset:0; z-index:9; display:none; align-items:center; justify-content:center; background:#000b; pointer-events:none; }
+  #gol.on { display:flex; animation:fundo 2.2s forwards; }
+  #gol b { font-size:clamp(54px,19vw,92px); font-weight:900; font-style:italic; -webkit-text-stroke:2px #fff; text-shadow:0 8px 30px #000; animation:salto .7s cubic-bezier(.2,1.6,.4,1); }
+  @keyframes salto { from { transform:scale(.2) rotate(-8deg); } }
+  @keyframes fundo { 0% { opacity:0; } 10%,85% { opacity:1; } 100% { opacity:0; } }
 </style>
 </head>
 <body>
 <main id="app">
-  <header>
-    <div class="linha">
-      <h1>Fut<span>Debol</span></h1>
-      <div class="placar"><span class="time tA">Time A</span><span id="golsA">0</span>×<span id="golsB">0</span><span class="time tB">Time B</span></div>
-    </div>
-    <div class="linha info">
-      <span class="badge" id="crono">1º T 05:00</span>
-      <span class="badge" id="fase">Carregando</span>
-      <span class="badge" id="movs"></span>
-      <span class="badge" id="posse"></span>
-    </div>
+  <header id="placar">
+    <span class="time tA" id="nomeEsq">TIME A</span>
+    <div class="centro"><div class="gols"><span id="golsA">0</span> × <span id="golsB">0</span></div><div id="crono">1ºT 05:00</div></div>
+    <span class="time tB" id="nomeDir">TIME B</span>
+    <button id="btConfig" aria-label="Configuração">⚙</button>
   </header>
-  <div class="linha" style="font-size:13px"><span id="rede">Conectando…</span><button id="btConvite">🔗 Convidar</button></div>
-  <div id="falha" role="alert"></div>
-  <div id="dica" aria-live="polite"></div>
-  <div id="campo">
-    <canvas id="cv" aria-label="Campo de FutDebol"></canvas>
-    <div id="banner"></div>
-    <div id="contagem" role="timer"></div>
+  <div id="status" class="aquece"><b id="stTitulo">AQUECIMENTO</b><span id="stDetalhe"></span></div>
+  <div id="falha" role="alert" style="display:none;background:#7a1f1f;border-radius:8px;padding:8px;font-size:13px"></div>
+  <div id="area">
+    <div id="campo">
+      <canvas id="cv" aria-label="Campo de FutDebol"></canvas>
+      <div id="banner"></div>
+      <div id="contagem" role="timer"></div>
+    </div>
+    <div id="dica" aria-live="polite"></div>
   </div>
-  <div class="controles">
-    <button id="btDesfazer" disabled>↶ Desfazer movimento</button>
-    <button id="btFinal" disabled>⚽ Finalizar (Coloque-se!)</button>
-    <button id="btAvancar">Avançar Fase ▶</button>
-    <button id="btReiniciar">↺ Reiniciar Partida</button>
-    <button id="btSom">🔊 Som: ligado</button>
+  <div id="barra">
+    <button id="btDesfazer" disabled>↶<br>Desfazer</button>
+    <button id="btFinal" class="passe" disabled>👟 Passe</button>
+    <button id="btAvancar">Começar</button>
   </div>
-  <details><summary>Log de lances</summary><ul id="log"></ul></details>
 </main>
+
+<div class="tela" id="menu" hidden>
+  <div class="caixa">
+    <h1 class="logo">Fut<span>Debol</span></h1>
+    <button class="grande verde" id="btCriar">Criar partida online</button>
+    <button class="grande" id="btOffline">Novo jogo offline</button>
+    <button class="grande" id="btCodigo">Entrar com código</button>
+    <div id="codigoCampo" hidden>
+      <input id="inCodigo" maxlength="24" placeholder="código" autocapitalize="none" autocomplete="off" spellcheck="false">
+      <button class="grande verde" id="btEntrar">Entrar</button>
+    </div>
+    <p class="aviso" id="avisoMenu"></p>
+    <button class="grande discreto" id="btConfigMenu">⚙ Configuração</button>
+  </div>
+</div>
+
+<div class="tela" id="espera" hidden>
+  <div class="caixa cartao">
+    <h2 id="esperaTitulo">Esperando adversário</h2>
+    <div id="codigoSala"></div>
+    <a class="grande verde" id="btZap" target="_blank" rel="noopener">Compartilhar convite no WhatsApp</a>
+    <button class="grande discreto" id="btCancelar">Cancelar</button>
+  </div>
+</div>
+
+<div class="tela" id="config" hidden style="z-index:11">
+  <div class="caixa cartao">
+    <h2>Configuração</h2>
+    <button class="grande" id="btSom">🔊 Som: ligado</button>
+    <button class="grande" id="btVibra">📳 Vibração: ligada</button>
+    <button class="grande so-jogo" id="btConvite">🔗 Convidar</button>
+    <button class="grande so-jogo" id="btReiniciar">↺ Reiniciar Partida</button>
+    <button class="grande so-jogo" id="btMenu">Voltar ao menu</button>
+    <details class="so-jogo"><summary>Log de lances</summary><ul id="log"></ul></details>
+    <button class="grande verde" id="btFechar">Fechar</button>
+  </div>
+</div>
+<div id="gol"><b>GOOOL!</b></div>
 
 <script>
 "use strict";
@@ -79,8 +148,8 @@ const CFG = {
   COLS: 10, ROWS: 14,
   MX: 0.8, MY: 1.12,            // margens (em casas) ao redor do campo
   R_BONECO: 0.204, R_BOLA: 0.2,  // bonecos 40% menores
-  GOL_E: 3.5, GOL_D: 6.5,       // traves (3 casas = 21 cm)
-  FUNDO_GOL: 0.85,
+  GOL_E: 3.95, GOL_D: 6.05,     // traves (2,1 casas)
+  FUNDO_GOL: 0.6,
   ATRITO: 6,                    // desaceleração de rolagem (casas/s²)
   V_MAX: 13,                    // velocidade do peteleco máximo
   V_SAIDA: 4,                   // acima disso a bola cruza a linha; abaixo, quica
@@ -94,6 +163,8 @@ const CFG = {
 const NOME = { A: "Time A", B: "Time B" };
 const COR  = { A: "#7a1b27", B: "#1d5fd1" };
 const outro = t => (t === "A" ? "B" : "A");
+let modo = "menu";                        // "menu", "offline" ou "online"
+const meu = time => modo === "offline" || eu === time;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const $ = id => document.getElementById(id);
 
@@ -150,7 +221,7 @@ const noProprioCampo = (time, r) => (time === "A" ? r >= 7 : r <= 6);
 /* Regra dos 3 movimentos: 1 boneco até 3 casas OU até 3 bonecos com 1 casa cada */
 function movimentosUsados() { return Object.values(S.movidos).reduce((a, n) => a + n, 0); }
 function podeMoverBoneco(b) {
-  if (b.time !== S.vez || b.time !== eu) return false;
+  if (b.time !== S.vez || !meu(b.time)) return false;
   if (S.fase === "disputa") return true;
   const ids = Object.keys(S.movidos), usados = movimentosUsados();
   if (usados >= 3) return false;
@@ -182,7 +253,7 @@ function destinos(b) {
 /* Goleiro não gasta movimentos; fica travado com a bola rolando ou no chute */
 function goleiroLivre(b) {
   if (PARADAS.includes(S.fase) || S.fase === "rolando" || S.fase === "chute") return false;
-  return b.time === S.vez && b.time === eu;     // online: só o seu goleiro, na sua vez
+  return b.time === S.vez && meu(b.time);     // online: só o seu goleiro, na sua vez
 }
 /* Mantém o goleiro inteiro dentro da própria grande área (coordenadas do centro) */
 function limitarNaArea(time, x, y) {
@@ -264,10 +335,10 @@ function finalizar() {
   bip(880, 0.25);
   atualizarHUD();
 }
-const podeFinalizar = () => eu === S.posse && (S.fase === "mov" || S.fase === "toque") && !!donoDaBola(S.posse);
+const podeFinalizar = () => meu(S.posse) && (S.fase === "mov" || S.fase === "toque") && !!donoDaBola(S.posse);
 
 /* Desfaz o último movimento da vez atual (antes de avançar a fase) */
-const podeDesfazer = () => eu === S.vez && S.fase === "mov" && S.hist.length > 0;
+const podeDesfazer = () => meu(S.vez) && S.fase === "mov" && S.hist.length > 0;
 function desfazer() {
   if (!podeDesfazer()) return;
   const ult = S.hist[S.hist.length - 1];
@@ -286,6 +357,17 @@ function motivoBloqueio() {
   const andou = S.bonecos.find(d => S.movidos[d.id] > 1);
   if (andou) return "O #" + andou.num + " andou 2 casas: só ele pode usar o movimento que resta.";
   return "Esse boneco já andou. Escolha outro que ainda não se moveu.";
+}
+
+/* Passe: chute direto, sem valer gol e sem posicionar o goleiro adversário */
+const podePassar = () => meu(S.posse) && S.vez === S.posse && (S.fase === "toque" || (S.fase === "mov" && S.etapa === 0));
+function passar() {
+  if (!podePassar()) return;
+  if (S.fase === "toque") return avisar("Arraste a bola para passar.");
+  Object.assign(S, { fase: "toque", sel: null, movidos: {}, hist: [] });
+  log(NOME[S.posse] + " escolheu o passe.");
+  avisar("Passe: arraste a bola. Não vale gol.");
+  atualizarHUD();
 }
 
 function moverPara(b, c, r) {
@@ -373,7 +455,6 @@ function marcarGol(autor) {                    // autor = time que pontuou
   if (autor !== chutou) texto += " (contra)";
   else if (desvios.length) texto += " Com desvio em #" + desvios[desvios.length - 1].num + " do próprio time.";
   log(texto);
-  mostrarBanner("⚽ GOL do " + NOME[autor] + "!", 2000);
   bip(523, 0.15); bip(659, 0.15, 0.15); bip(784, 0.35, 0.3);
   const saida = outro(autor);
   Object.assign(S, { bonecos: formacaoPadrao(), bola: novaBola(5, 7), posse: saida, vez: saida,
@@ -423,19 +504,19 @@ function relogios() {
   const nova = chave !== S.chave;
   if (nova) { S.chave = chave; S.turno = limiteDaJogada(); }
 
-  const correndo = !PARADAS.includes(S.fase) && jogadores === 2;
+  const correndo = !PARADAS.includes(S.fase) && (modo === "offline" || jogadores === 2);
   if (correndo && S.fase !== "form") S.resta -= dt;
   if (correndo && !nova && limiteDaJogada()) S.turno -= dt;
 
   // Quem está na vez decide o estouro (o outro aparelho só após 3 s de atraso)
-  const decide = atraso => S.vez === eu || atraso <= -3;
+  const decide = atraso => meu(S.vez) || atraso <= -3;
   // Chute em andamento ou finalização termina antes do apito
   if (correndo && S.resta <= 0 && !["rolando", "gk", "chute"].includes(S.fase)) {
     if (decide(S.resta)) fimDoTempo();
   } else if (correndo && limiteDaJogada() && S.turno <= 0 && decide(S.turno)) perdeuAVez();
 
   const resta = Math.max(0, Math.ceil(S.resta));
-  const texto = S.periodo + "º T " + String(Math.floor(resta / 60)).padStart(2, "0") + ":" + String(resta % 60).padStart(2, "0");
+  const texto = S.periodo + "ºT " + String(Math.floor(resta / 60)).padStart(2, "0") + ":" + String(resta % 60).padStart(2, "0");
   const seg = limiteDaJogada() ? Math.max(0, Math.ceil(S.turno)) : "";
   if (texto + "/" + seg === mostrado) return;
   mostrado = texto + "/" + seg;
@@ -546,7 +627,7 @@ function atualizarBola(dt) {
       }
     }
     if (S.tempo > 8) ev = "parou";               // trava de segurança
-    if (ev && time !== eu) { S.bola.vx = S.bola.vy = 0; S.resto = 0; return; } // aguarda o resultado oficial
+    if (ev && !meu(time)) { S.bola.vx = S.bola.vy = 0; S.resto = 0; return; } // aguarda o resultado oficial
     if ((ev === "golCima" || ev === "golBaixo") && !S.finalizacao) {
       log("Gol anulado: faltou o \"Coloque-se!\".");
       bolaFora(time, S.bola.x, S.bola.y);
@@ -580,7 +661,7 @@ function forcaMira() {
 
 function aoPressionar(e) {
   if (parado || S.fase === "rolando") return;
-  if (S.vez !== eu) return erro("Aguarde: é a vez do " + NOME[S.vez] + ".");
+  if (!meu(S.vez)) return erro("Aguarde: é a vez do " + NOME[S.vez] + ".");
   if (PARADAS.includes(S.fase)) return avisar(S.fase === "fim" ? "Jogo encerrado. Reinicie para jogar de novo." : "Toque no botão para começar o tempo.");
   const p = paraMundo(e);
   const g = S.bonecos.find(d => d.gk && Math.hypot(p.x - d.c - 0.5, p.y - d.r - 0.5) < 0.5);
@@ -593,7 +674,7 @@ function aoPressionar(e) {
     return;
   }
   if (S.fase === "toque" || S.fase === "chute") {
-    if (Math.hypot(p.x - S.bola.x, p.y - S.bola.y) < 1.2) {
+    if (Math.hypot(p.x - S.bola.x, p.y - S.bola.y) < 1.7) {                 // área de toque maior em volta da bola
       mira = p;
       try { $("cv").setPointerCapture(e.pointerId); } catch (_) {}
     } else avisar("Comece o arraste em cima da bola.", true);
@@ -605,7 +686,7 @@ function aoPressionar(e) {
   if (!b && S.sel && S.sel.gk) return moverGoleiro(S.sel, p.x, p.y);
   if (b) {
     if (S.fase === "gk" && !(b.gk && b.time === S.vez)) return erro("Só o goleiro do " + NOME[S.vez] + " pode se posicionar.");
-    if (b.time !== eu) return erro("Esse boneco é do seu adversário.");
+    if (!meu(b.time) || (S.fase !== "gk" && b.time !== S.vez)) return erro("Agora é a vez do " + NOME[S.vez] + ".");
     if ((S.fase === "mov") && !podeMoverBoneco(b))
       return erro(motivoBloqueio());
     S.sel = S.sel === b && S.fase !== "gk" ? null : b;   // tocar de novo desmarca
@@ -652,6 +733,13 @@ function redimensionar() {
   const dpr = window.devicePixelRatio || 1;
   cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
   tela = { ctx: cv.getContext("2d"), u: w / (10 + 2 * CFG.MX), w, h, dpr };
+  // O campo é desenhado uma vez e reaproveitado em cada quadro
+  const fundo = document.createElement("canvas");
+  fundo.width = cv.width; fundo.height = cv.height;
+  const g = fundo.getContext("2d");
+  g.scale(dpr * tela.u, dpr * tela.u); g.translate(CFG.MX, CFG.MY);
+  desenharCampo(g);
+  tela.fundo = fundo;
 }
 
 function circulo(g, x, y, r, cor, borda, esp) {
@@ -663,18 +751,20 @@ function circulo(g, x, y, r, cor, borda, esp) {
 function desenharCampo(g) {
   g.fillStyle = "#0b2013"; g.fillRect(-CFG.MX, -CFG.MY, 10 + 2 * CFG.MX, 14 + 2 * CFG.MY);
   for (let c = 0; c < 10; c++) for (let r = 0; r < 14; r++) {
-    g.fillStyle = (c + r) % 2 ? "#14522b" : "#175e31";
+    g.fillStyle = (c + r) % 2 ? "#176034" : "#1c6b3b";
     g.fillRect(c, r, 1, 1);
   }
-  g.strokeStyle = "#ffffff1c"; g.lineWidth = 0.02; g.beginPath();
+  g.strokeStyle = "#ffffff30"; g.lineWidth = 0.022; g.beginPath();
   for (let c = 1; c < 10; c++) { g.moveTo(c, 0); g.lineTo(c, 14); }
   for (let r = 1; r < 14; r++) { g.moveTo(0, r); g.lineTo(10, r); }
   g.stroke();
   // Gols com profundidade e rede
   const larg = CFG.GOL_D - CFG.GOL_E;
   for (const [y0, cor] of [[-CFG.FUNDO_GOL, COR.B], [14, COR.A]]) {
-    g.fillStyle = "#00000088"; g.fillRect(CFG.GOL_E, y0, larg, CFG.FUNDO_GOL);
-    g.strokeStyle = "#ffffff55"; g.lineWidth = 0.02; g.beginPath();
+    const sombra = g.createLinearGradient(0, y0, 0, y0 + CFG.FUNDO_GOL);
+    sombra.addColorStop(y0 < 0 ? 0 : 1, "#000000dd"); sombra.addColorStop(y0 < 0 ? 1 : 0, "#00000055");
+    g.fillStyle = sombra; g.fillRect(CFG.GOL_E, y0, larg, CFG.FUNDO_GOL);
+    g.strokeStyle = "#ffffff70"; g.lineWidth = 0.016; g.beginPath();
     for (let x = CFG.GOL_E; x <= CFG.GOL_D + 0.01; x += 0.25) { g.moveTo(x, y0); g.lineTo(x, y0 + CFG.FUNDO_GOL); }
     for (let y = 0; y <= CFG.FUNDO_GOL; y += 0.21) { g.moveTo(CFG.GOL_E, y0 + y); g.lineTo(CFG.GOL_D, y0 + y); }
     g.stroke();
@@ -703,23 +793,33 @@ function desenharMarcas(g, t) {
   for (const k of destinos(S.sel)) g.fillRect(k.c + 0.08, k.r + 0.08, 0.84, 0.84);
   if (S.fase !== "rolando") {                   // casa atual da bola
     const k = casaBola(S.posse || S.vez);
-    g.setLineDash([0.18, 0.12]); g.lineDashOffset = -t / 600;
     g.strokeStyle = S.fase === "disputa" ? "#ffd447" : "#ffffffaa"; g.lineWidth = 0.07;
     g.strokeRect(k.c + 0.04, k.r + 0.04, 0.92, 0.92);
-    g.setLineDash([]);
   }
 }
 
+/* [claro, escuro]; goleiros têm cor própria */
+const PLASTICO    = { A: ["#b5303f", "#64111c"], B: ["#4b8dff", "#1246a8"] };
+const PLASTICO_GK = { A: ["#ffa531", "#b85c00"], B: ["#22cfae", "#08705f"] };
 function desenharBonecos(g, t) {
   const dono = S.posse && S.fase !== "rolando" ? donoDaBola(S.posse) : null;
   for (const b of S.bonecos) {
     const solto = arrasto && arrasto.b === b;   // goleiro segue o dedo
     const pos = solto ? limitarNaArea(b.time, arrasto.p.x + arrasto.dx, arrasto.p.y + arrasto.dy) : { x: b.c + 0.5, y: b.r + 0.5 };
     const { x, y } = pos, R = CFG.R_BONECO;
+    // Time da vez piscando (só um halo: o tamanho do boneco não muda)
+    if (b.time === S.vez && !PARADAS.includes(S.fase) && S.fase !== "rolando" && Math.floor(t / 450) % 2 === 0) {
+      circulo(g, x, y, R + 0.13, "#ffffff55", "#fff", 0.04);
+    }
     circulo(g, x + 0.04, y + 0.06, R, "#00000066");
-    circulo(g, x, y, R, COR[b.time], "#fff", 0.035);
+    const cor = b.gk ? PLASTICO_GK[b.time] : PLASTICO[b.time];
+    const brilho = g.createRadialGradient(x - R * 0.35, y - R * 0.45, R * 0.1, x, y, R);
+    brilho.addColorStop(0, cor[0]); brilho.addColorStop(1, cor[1]);
+    circulo(g, x, y, R, brilho, "#fff", 0.035);
+    g.fillStyle = "#ffffff40"; g.beginPath();
+    g.ellipse(x - R * 0.25, y - R * 0.55, R * 0.42, R * 0.2, -0.4, 0, Math.PI * 2); g.fill();
     if (b.gk) circulo(g, x, y, R + 0.06, null, "#ffd447", 0.06);
-    g.fillStyle = "#fff"; g.font = "bold 0.23px system-ui,sans-serif";
+    g.fillStyle = "#fff"; g.font = "900 0.23px system-ui,sans-serif";
     g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(String(b.num), x, y + 0.02);
     if (S.sel === b) {
       const p = (Math.sin(t / 180) + 1) / 2;
@@ -735,8 +835,10 @@ function desenharBonecos(g, t) {
 
 function desenharBola(g) {
   const { x, y } = S.bola, R = CFG.R_BOLA;
-  circulo(g, x + 0.05, y + 0.07, R, "#00000077");
-  circulo(g, x, y, R, "#fff", "#111", 0.04);
+  circulo(g, x + 0.05, y + 0.07, R, "#00000099");
+  const couro = g.createRadialGradient(x - 0.07, y - 0.08, 0.02, x, y, R);
+  couro.addColorStop(0, "#fff"); couro.addColorStop(1, "#cfd6dd");
+  circulo(g, x, y, R, couro, "#000", 0.045);
   circulo(g, x, y, R * 0.38, "#111");
 }
 
@@ -783,8 +885,9 @@ function desenhar(t) {
   const { ctx: g, u, w, h, dpr } = tela;
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, w, h);
+  if (tela.fundo && tela.fundo.width) g.drawImage(tela.fundo, 0, 0, w, h);
   g.scale(u, u); g.translate(CFG.MX, CFG.MY);
-  desenharCampo(g); desenharMarcas(g, t); desenharBonecos(g, t); desenharBola(g); desenharMira(g);
+  desenharMarcas(g, t); desenharBonecos(g, t); desenharBola(g); desenharMira(g);
 }
 
 /* ====================== 8. HUD, LOG E SOM ====================== */
@@ -805,28 +908,61 @@ function textoDica() {
   }
   return "";
 }
+let selAnterior = null, totalGols = 0, golsVistos = { A: 0, B: 0 }, vibraLigado = true, timerGol = 0;
+const vibrar = () => { try { if (vibraLigado && navigator.vibrate) navigator.vibrate(10); } catch (_) {} };
+
+function telaDeGol(time) {
+  const el = $("gol");
+  el.firstElementChild.style.color = time === "A" ? "#ff4d62" : "#4b8dff";
+  el.classList.remove("on"); void el.offsetWidth; el.classList.add("on");
+  clearTimeout(timerGol);
+  timerGol = setTimeout(() => el.classList.remove("on"), 2200);
+}
+
+function atualizarStatus() {
+  const parada = { pronto: ["AQUECIMENTO", "toque em começar"], intervalo: ["INTERVALO", "Time B dá a saída"],
+                   fim: ["FIM DE JOGO", S.gols.A + " × " + S.gols.B] }[S.fase];
+  const detalhe = { mov: movimentosUsados() >= 3 ? "avance a jogada" : "mova (" + (3 - movimentosUsados()) + ")",
+    toque: "passe a bola", gk: "posicione o goleiro", chute: "finalize!", rolando: "bola rolando",
+    disputa: "disputa: 1 casa", form: "arrume o time" }[S.fase];
+  const semRede = modo === "online" && jogadores < 2;
+  const minha = !parada && !semRede && meu(S.vez);
+  $("status").className = parada ? "aquece" : minha ? "minha" : "";
+  $("stTitulo").textContent = parada ? parada[0] : semRede ? "SEM ADVERSÁRIO"
+    : modo !== "online" ? "VEZ DO " + NOME[S.vez].toUpperCase() : minha ? "SUA VEZ" : "VEZ DO ADVERSÁRIO";
+  $("stDetalhe").textContent = parada ? parada[1] : semRede ? "" : detalhe || "";
+}
+
 function atualizarHUD() {
-  const fases = { mov: "Movimentos", toque: "Peteleco", gk: "Coloque-se!", chute: "Finalização",
-                  rolando: "Bola rolando", pronto: "Aquecimento", intervalo: "Intervalo", fim: "Fim de jogo", disputa: "Disputa", form: "Formação" };
-  $("golsA").textContent = S.gols.A; $("golsB").textContent = S.gols.B;
-  $("fase").textContent = fases[S.fase] + " · " + (S.vez === eu ? "SUA VEZ" : NOME[S.vez]);
-  $("movs").textContent = S.fase === "mov" ? "Movimentos: " + (3 - movimentosUsados()) + "/3"
-    : S.fase === "disputa" ? "Movimentos: 1" : "Movimentos: —";
-  $("posse").textContent = "Posse: " + (S.posse ? NOME[S.posse] : "em disputa");
-  $("btFinal").disabled = !podeFinalizar();
+  // Placar: online, "VOCÊ" fica sempre à esquerda
+  const esq = modo === "online" && eu === "B" ? "B" : "A", dir = outro(esq);
+  $("golsA").textContent = S.gols[esq]; $("golsB").textContent = S.gols[dir];
+  $("nomeEsq").className = "time t" + esq; $("nomeDir").className = "time t" + dir;
+  $("nomeEsq").textContent = modo === "online" ? "VOCÊ" : "TIME A";
+  $("nomeDir").textContent = modo === "online" ? "ADV" : "TIME B";
+  const total = S.gols.A + S.gols.B;
+  if (total > totalGols) telaDeGol(S.gols.A > golsVistos.A ? "A" : "B");
+  totalGols = total; golsVistos = { ...S.gols };
+  if (S.sel && S.sel !== selAnterior) vibrar();
+  selAnterior = S.sel;
+
+  atualizarStatus();
+  const finaliza = podeFinalizar(), bf = $("btFinal");
+  bf.disabled = !finaliza && !podePassar();
+  bf.classList.toggle("passe", !finaliza);
+  bf.textContent = finaliza ? "⚽ Coloque-se!" : "👟 Passe";
   $("btDesfazer").disabled = !podeDesfazer();
   const bt = $("btAvancar");
   bt.textContent = { gk: "Confirmar goleiro ✔", form: "Confirmar formação ✔",
                      disputa: "Passar a vez ▶", toque: "Dispensar toque ▶", pronto: "Começar 1º tempo ▶",
                      intervalo: "Começar 2º tempo ▶", fim: "Fim de jogo" }[S.fase] || "Avançar Fase ▶";
-  bt.disabled = S.vez !== eu || S.fase === "rolando" || S.fase === "chute" || S.fase === "fim" || (PARADAS.includes(S.fase) && jogadores < 2);
-  clearTimeout(timerDica);
-  $("dica").className = ""; $("dica").textContent = textoDica();
+  bt.disabled = !meu(S.vez) || S.fase === "rolando" || S.fase === "chute" || S.fase === "fim" || (PARADAS.includes(S.fase) && modo === "online" && jogadores < 2);
 }
+/* Aviso curto sobre o campo */
 function avisar(msg, ehErro) {
   clearTimeout(timerDica);
-  $("dica").className = ehErro ? "erro" : ""; $("dica").textContent = msg;
-  timerDica = setTimeout(() => { $("dica").className = ""; $("dica").textContent = textoDica(); }, 1800);
+  $("dica").className = ehErro ? "on erro" : "on"; $("dica").textContent = msg;
+  timerDica = setTimeout(() => ($("dica").className = ""), 1800);
 }
 function erro(msg) { avisar(msg, true); bip(110, 0.12); }
 function log(msg) {
@@ -882,7 +1018,7 @@ const assinar = p => JSON.stringify({ ...p, resta: 0, turno: 0, ...(p.fase === "
 
 function aplicar(estado) {
   const { log: linhas, ...resto } = estado;
-  if (S.gols.A + S.gols.B < resto.gols.A + resto.gols.B) { mostrarBanner("⚽ GOL!", 2000); bip(784, 0.35); }
+  if (S.gols.A + S.gols.B < resto.gols.A + resto.gols.B) bip(784, 0.35);
   Object.assign(S, resto, { sel: null, hist: [], toques: [], resto: 0, tempo: 0 });
   mira = null; arrasto = null;
   $("log").textContent = "";
@@ -892,13 +1028,15 @@ function aplicar(estado) {
 }
 
 function sincronizar() {
-  if (!eu || enviando) return;
+  if (!eu || enviando || modo !== "online") return;
   const p = pacote(), a = assinar(p);
   if (a === assinatura) return;
   enviando = true;
+  const desta = fonte;                        // ignora resposta de sala já abandonada
   fetch("/estado", { method: "POST", body: JSON.stringify({ sala: SALA, id: idJogador, ver, estado: p }) })
     .then(async res => {
       const j = await res.json();
+      if (desta !== fonte) { enviando = false; return; }
       if (res.ok) { ver = j.ver; assinatura = a; }
       else if (res.status === 409) { ver = j.ver; aplicar(j.estado); }
       else conectar();                          // servidor reiniciou
@@ -913,33 +1051,103 @@ function conectar() {
   fonte = new EventSource("/eventos?sala=" + SALA + "&id=" + idJogador);
   fonte.onmessage = seguro(ev => {
     const m = JSON.parse(ev.data);
-    if (m.tipo === "cheia") { fonte.close(); $("rede").textContent = "Sala cheia."; }
+    if (m.tipo === "cheia") { sairParaMenu(); $("avisoMenu").textContent = "Sala cheia."; }
     else if (m.tipo === "bemvindo") {
       eu = m.time; ver = m.ver;
-      if (m.estado) aplicar(m.estado); else { assinatura = ""; atualizarHUD(); }
+      if (m.estado) { golsVistos = { ...m.estado.gols }; totalGols = golsVistos.A + golsVistos.B; aplicar(m.estado); } else { assinatura = ""; atualizarHUD(); }
     } else if (m.tipo === "estado" && m.ver > ver) { ver = m.ver; aplicar(m.estado); }
     else if (m.tipo === "presenca") {
       jogadores = m.jogadores;
-      $("rede").textContent = "Você é o " + NOME[eu] + " · " + (jogadores === 2 ? "adversário online 🟢" : "esperando adversário…");
+      telaDeEspera();
       atualizarHUD();
     }
   });
-  fonte.onerror = () => { jogadores = 0; $("rede").textContent = "Sem conexão. Tentando de novo…"; };
+  fonte.onerror = () => { jogadores = 0; atualizarHUD(); avisar("Sem conexão. Tentando de novo…", true); };
 }
 
-function iniciarRede() {
-  const q = new URLSearchParams(location.search);
-  SALA = (q.get("sala") || "").toLowerCase();
-  if (!/^[a-z0-9]{4,24}$/.test(SALA)) {
-    SALA = aleatorio();
-    history.replaceState(null, "", "?sala=" + SALA);
+const CODIGO = /^[a-z0-9]{4,24}$/;
+let timerEspera = 0;
+
+function telaDeEspera() {
+  const el = $("espera");
+  clearTimeout(timerEspera);
+  if (jogadores < 2) {
+    $("esperaTitulo").textContent = "Esperando adversário";
+    el.classList.remove("saindo"); el.hidden = false;
+  } else if (!el.hidden) {                    // adversário chegou: some suavemente
+    $("esperaTitulo").textContent = "Adversário entrou!";
+    vibrar();
+    timerEspera = setTimeout(() => {
+      el.classList.add("saindo");
+      timerEspera = setTimeout(() => (el.hidden = true), 350);
+    }, 900);
   }
-  $("btConvite").addEventListener("click", () => {
+}
+
+function entrarSala(codigo) {
+  modo = "online"; SALA = codigo; eu = null; ver = 0; jogadores = 0; enviando = false;
+  history.replaceState(null, "", "?sala=" + SALA);
+  totalGols = 0;
+  novaPartida();
+  assinatura = "";
+  $("menu").hidden = true;
+  $("codigoSala").textContent = SALA;
+  $("btZap").href = "https://wa.me/?text=" + encodeURIComponent("Bora jogar FutDebol comigo? Entra na minha sala: " + location.href);
+  telaDeEspera();
+  conectar();
+}
+
+function jogarOffline() {
+  modo = "offline"; $("menu").hidden = true;
+  totalGols = 0;
+  novaPartida();
+}
+
+function sairParaMenu() {
+  if (fonte) fonte.close();
+  fonte = null; eu = null; jogadores = 0; modo = "menu";
+  clearTimeout(timerEspera);
+  history.replaceState(null, "", location.pathname);
+  totalGols = 0;
+  novaPartida();
+  $("espera").hidden = true; $("config").hidden = true; $("menu").hidden = false;
+}
+
+function abrirConfig() {
+  for (const el of document.querySelectorAll(".so-jogo")) el.style.display = modo === "menu" ? "none" : "";
+  if (modo !== "online") $("btConvite").style.display = "none";
+  $("config").hidden = false;
+}
+
+function iniciarTelas() {
+  const clique = (id, fn) => $(id).addEventListener("click", seguro(fn));
+  clique("btCriar", () => entrarSala(aleatorio()));
+  clique("btOffline", jogarOffline);
+  clique("btCodigo", () => { $("codigoCampo").hidden = false; $("inCodigo").focus(); });
+  clique("btEntrar", () => {
+    const codigo = $("inCodigo").value.trim().toLowerCase();
+    if (!CODIGO.test(codigo)) return void ($("avisoMenu").textContent = "Digite o código completo da sala.");
+    $("avisoMenu").textContent = "";
+    entrarSala(codigo);
+  });
+  clique("btCancelar", sairParaMenu);
+  clique("btMenu", () => { if (confirm("Sair da partida?")) sairParaMenu(); });
+  clique("btConfig", abrirConfig);
+  clique("btConfigMenu", abrirConfig);
+  clique("btFechar", () => ($("config").hidden = true));
+  clique("btVibra", () => {
+    vibraLigado = !vibraLigado;
+    $("btVibra").textContent = vibraLigado ? "📳 Vibração: ligada" : "📴 Vibração: desligada";
+  });
+  clique("btConvite", () => {
     const link = location.href;
     if (navigator.share) navigator.share({ title: "FutDebol", url: link }).catch(() => {});
-    else prompt("Envie este link ao seu irmão:", link);
+    else prompt("Envie este link:", link);
   });
-  conectar();
+  // Link de convite (?sala=) entra direto; sem ele, mostra o menu
+  const sala = (new URLSearchParams(location.search).get("sala") || "").toLowerCase();
+  if (CODIGO.test(sala)) entrarSala(sala);
+  else $("menu").hidden = false;
 }
 
 function loop(t) {
@@ -961,15 +1169,19 @@ try {
   novaPartida();
   desenhar(0);                                   // primeiro frame imediato
   const cv = $("cv");
+  // Impede o celular/visualizador de "roubar" o arraste para rolar ou fechar a página
+  for (const ev of ["touchstart", "touchmove"]) cv.addEventListener(ev, e => e.preventDefault(), { passive: false });
   cv.addEventListener("pointerdown", seguro(aoPressionar));
   cv.addEventListener("pointermove", seguro(aoArrastar));
   cv.addEventListener("pointerup", seguro(aoSoltar));
   cv.addEventListener("pointercancel", () => { mira = null; arrasto = null; });
   $("btDesfazer").addEventListener("click", seguro(desfazer));
-  $("btFinal").addEventListener("click", seguro(finalizar));
+  $("btFinal").addEventListener("click", seguro(() => (podeFinalizar() ? finalizar() : passar())));
   $("btAvancar").addEventListener("click", seguro(avancar));
   $("btReiniciar").addEventListener("click", seguro(() => {
-    if (eu && confirm("Reiniciar a partida para os dois?")) { novaPartida(); atualizarHUD(); }
+    if ((modo === "offline" || eu) && confirm("Reiniciar a partida?")) {
+      totalGols = 0; novaPartida(); atualizarHUD(); $("config").hidden = true;
+    }
   }));
   $("btSom").addEventListener("click", () => {
     somLigado = !somLigado;
@@ -979,7 +1191,7 @@ try {
   if (window.ResizeObserver) new ResizeObserver(ajustar).observe($("campo"));
   window.addEventListener("resize", ajustar);
   window.addEventListener("orientationchange", () => setTimeout(ajustar, 200));
-  iniciarRede();
+  iniciarTelas();
   requestAnimationFrame(loop);
 } catch (e) { falhar(e); }
 </script>
