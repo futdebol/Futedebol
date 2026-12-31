@@ -46,7 +46,7 @@
   #barra { display:flex; gap:8px; height:56px; flex:none; }
   #barra button { flex:1; min-width:0; font-size:15px; line-height:1.15; }
   #barra #btDesfazer { flex:0 0 58px; font-size:11px; }
-  #barra #btDesfazer:disabled, #barra #btFinal:disabled { display:none; }
+  #barra #btDesfazer:disabled, #barra #btFinal:disabled:not(.passe) { display:none; }
   #btAvancar { background:linear-gradient(#20b863,#128044); border-color:#4fe094; }
   #btFinal.passe:not(:disabled) { background:linear-gradient(#4b8dff,#1d55b8); color:#fff; border-color:#8cb6ff; }
   #btFinal:not(.passe):not(:disabled) { background:linear-gradient(#ffe27a,#f2bd14); color:#1a1200; border-color:#fff1b0; }
@@ -107,7 +107,8 @@
   <div class="caixa">
     <h1 class="logo">Fut<span>Debol</span></h1>
     <button class="grande verde" id="btCriar">Criar partida online</button>
-    <button class="grande" id="btOffline">Novo jogo offline</button>
+    <button class="grande" id="btIA">🤖 Jogar contra a IA</button>
+    <button class="grande" id="btOffline">Offline: 2 jogadores</button>
     <button class="grande" id="btCodigo">Entrar com código</button>
     <div id="codigoCampo" hidden>
       <input id="inCodigo" maxlength="24" placeholder="código" autocapitalize="none" autocomplete="off" spellcheck="false">
@@ -131,6 +132,7 @@
   <div class="caixa cartao">
     <h2>Configuração</h2>
     <button class="grande" id="btSom">🔊 Som: ligado</button>
+    <button class="grande" id="btNivel">🤖 IA: Mestre</button>
     <button class="grande" id="btVibra">📳 Vibração: ligada</button>
     <button class="grande so-jogo" id="btConvite">🔗 Convidar</button>
     <button class="grande so-jogo" id="btReiniciar">↺ Reiniciar Partida</button>
@@ -163,8 +165,10 @@ const CFG = {
 const NOME = { A: "Time A", B: "Time B" };
 const COR  = { A: "#7a1b27", B: "#1d5fd1" };
 const outro = t => (t === "A" ? "B" : "A");
-let modo = "menu";                        // "menu", "offline" ou "online"
-const meu = time => modo === "offline" || eu === time;
+let modo = "menu";                        // "menu", "offline", "ia" ou "online"
+let iaAgindo = false;                     // verdadeiro só enquanto o computador executa uma ação
+let iaLado = "B";                         // time controlado pelo computador
+const meu = time => modo === "offline" || (modo === "ia" ? (iaAgindo ? time === iaLado : time !== iaLado) : eu === time);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const $ = id => document.getElementById(id);
 
@@ -359,15 +363,10 @@ function motivoBloqueio() {
   return "Esse boneco já andou. Escolha outro que ainda não se moveu.";
 }
 
-/* Passe: chute direto, sem valer gol e sem posicionar o goleiro adversário */
-const podePassar = () => meu(S.posse) && S.vez === S.posse && (S.fase === "toque" || (S.fase === "mov" && S.etapa === 0));
+/* Passe: só depois que os dois times terminam a movimentação. Não vale gol */
+const podePassar = () => meu(S.posse) && S.vez === S.posse && S.fase === "toque";
 function passar() {
-  if (!podePassar()) return;
-  if (S.fase === "toque") return avisar("Arraste a bola para passar.");
-  Object.assign(S, { fase: "toque", sel: null, movidos: {}, hist: [] });
-  log(NOME[S.posse] + " escolheu o passe.");
-  avisar("Passe: arraste a bola. Não vale gol.");
-  atualizarHUD();
+  if (podePassar()) avisar("Arraste a bola para passar. Não vale gol.");
 }
 
 function moverPara(b, c, r) {
@@ -405,6 +404,10 @@ function resolverRepouso(time) {
   const k = casaBola(time), b = bonecoEm(k.c, k.r);
   if (b && b.time === time) { log(NOME[time] + " mantém a posse (#" + b.num + ")."); novaRodada(time); }
   else if (b) { log("Bola na casa do adversário: posse do " + NOME[b.time] + "."); novaRodada(b.time); }
+  else if (donoDaBola(outro(time))) {          // só no ponto central: o outro já está na casa dele
+    log("Posse do " + NOME[outro(time)] + ".");
+    novaRodada(outro(time));
+  }
   else {
     Object.assign(S, { posse: null, fase: "disputa", vez: outro(time), movidos: {}, sel: null, disputa: 0 });
     log("Disputa de bola! Começa o " + NOME[S.vez] + ".");
@@ -504,12 +507,12 @@ function relogios() {
   const nova = chave !== S.chave;
   if (nova) { S.chave = chave; S.turno = limiteDaJogada(); }
 
-  const correndo = !PARADAS.includes(S.fase) && (modo === "offline" || jogadores === 2);
+  const correndo = !PARADAS.includes(S.fase) && (modo !== "online" || jogadores === 2);
   if (correndo && S.fase !== "form") S.resta -= dt;
   if (correndo && !nova && limiteDaJogada()) S.turno -= dt;
 
   // Quem está na vez decide o estouro (o outro aparelho só após 3 s de atraso)
-  const decide = atraso => meu(S.vez) || atraso <= -3;
+  const decide = atraso => modo === "ia" || meu(S.vez) || atraso <= -3;
   // Chute em andamento ou finalização termina antes do apito
   if (correndo && S.resta <= 0 && !["rolando", "gk", "chute"].includes(S.fase)) {
     if (decide(S.resta)) fimDoTempo();
@@ -627,7 +630,7 @@ function atualizarBola(dt) {
       }
     }
     if (S.tempo > 8) ev = "parou";               // trava de segurança
-    if (ev && !meu(time)) { S.bola.vx = S.bola.vy = 0; S.resto = 0; return; } // aguarda o resultado oficial
+    if (ev && modo === "online" && !meu(time)) { S.bola.vx = S.bola.vy = 0; S.resto = 0; return; } // aguarda o resultado oficial
     if ((ev === "golCima" || ev === "golBaixo") && !S.finalizacao) {
       log("Gol anulado: faltou o \"Coloque-se!\".");
       bolaFora(time, S.bola.x, S.bola.y);
@@ -929,7 +932,7 @@ function atualizarStatus() {
   const minha = !parada && !semRede && meu(S.vez);
   $("status").className = parada ? "aquece" : minha ? "minha" : "";
   $("stTitulo").textContent = parada ? parada[0] : semRede ? "SEM ADVERSÁRIO"
-    : modo !== "online" ? "VEZ DO " + NOME[S.vez].toUpperCase() : minha ? "SUA VEZ" : "VEZ DO ADVERSÁRIO";
+    : modo === "offline" ? "VEZ DO " + NOME[S.vez].toUpperCase() : minha ? "SUA VEZ" : modo === "ia" ? "VEZ DA IA" : "VEZ DO ADVERSÁRIO";
   $("stDetalhe").textContent = parada ? parada[1] : semRede ? "" : detalhe || "";
 }
 
@@ -938,8 +941,8 @@ function atualizarHUD() {
   const esq = modo === "online" && eu === "B" ? "B" : "A", dir = outro(esq);
   $("golsA").textContent = S.gols[esq]; $("golsB").textContent = S.gols[dir];
   $("nomeEsq").className = "time t" + esq; $("nomeDir").className = "time t" + dir;
-  $("nomeEsq").textContent = modo === "online" ? "VOCÊ" : "TIME A";
-  $("nomeDir").textContent = modo === "online" ? "ADV" : "TIME B";
+  $("nomeEsq").textContent = modo === "online" || modo === "ia" ? "VOCÊ" : "TIME A";
+  $("nomeDir").textContent = modo === "online" ? "ADV" : modo === "ia" ? "IA" : "TIME B";
   const total = S.gols.A + S.gols.B;
   if (total > totalGols) telaDeGol(S.gols.A > golsVistos.A ? "A" : "B");
   totalGols = total; golsVistos = { ...S.gols };
@@ -956,7 +959,7 @@ function atualizarHUD() {
   bt.textContent = { gk: "Confirmar goleiro ✔", form: "Confirmar formação ✔",
                      disputa: "Passar a vez ▶", toque: "Dispensar toque ▶", pronto: "Começar 1º tempo ▶",
                      intervalo: "Começar 2º tempo ▶", fim: "Fim de jogo" }[S.fase] || "Avançar Fase ▶";
-  bt.disabled = !meu(S.vez) || S.fase === "rolando" || S.fase === "chute" || S.fase === "fim" || (PARADAS.includes(S.fase) && modo === "online" && jogadores < 2);
+  bt.disabled = (!meu(S.vez) && !(modo === "ia" && (S.fase === "pronto" || S.fase === "intervalo"))) || S.fase === "rolando" || S.fase === "chute" || S.fase === "fim" || (PARADAS.includes(S.fase) && modo === "online" && jogadores < 2);
 }
 /* Aviso curto sobre o campo */
 function avisar(msg, ehErro) {
@@ -999,6 +1002,247 @@ function falhar(e) {
   f.textContent = "O jogo encontrou um erro: " + (e && e.message || e) + ". Recarregue a página.";
 }
 const seguro = fn => (...args) => { try { fn(...args); } catch (e) { falhar(e); } };
+
+/* ====================== IA ADVERSÁRIA (Time B) ====================== */
+const NIVEIS = [{ nome: "Fácil", erro: 0.16 }, { nome: "Normal", erro: 0.06 },
+  { nome: "Difícil", erro: 0.018, esperta: true }, { nome: "Mestre", erro: 0, esperta: true }];
+let nivel = 3, iaChave = "", iaQuando = 0;
+
+/* Executa uma ação do jogo em nome do computador */
+function agir(fn) {
+  iaAgindo = true;
+  try { fn(); } finally { iaAgindo = false; }
+  if (S.fase !== "gk") S.sel = null;
+  atualizarHUD();
+}
+
+/* ---------- geometria do ponto de vista de cada time ---------- */
+const golAFavor = t => (t === "B" ? "golBaixo" : "golCima");
+const avanco = (t, y) => (t === "B" ? y : 14 - y);            // quanto a bola está no ataque
+const casaDe = (x, y) => ({ c: clamp(Math.floor(x), 0, 9), r: clamp(Math.floor(y), 0, 13) });
+const distCasas = (a, b) => Math.max(Math.abs(a.c - b.c), Math.abs(a.r - b.r));
+
+/* Menor caminho entre casas livres (nunca pula jogador) */
+function caminho(b, alvo) {
+  const fila = [{ c: b.c, r: b.r, passos: 0, primeiro: null }], vistos = new Set([b.c + "," + b.r]);
+  for (const n of fila) {
+    if (n.c === alvo.c && n.r === alvo.r) return n;
+    for (let dc = -1; dc <= 1; dc++) for (let dr = -1; dr <= 1; dr++) {
+      const c = n.c + dc, r = n.r + dr, k = c + "," + r;
+      if (!noCampo(c, r) || vistos.has(k) || bonecoEm(c, r)) continue;
+      vistos.add(k);
+      fila.push({ c, r, passos: n.passos + 1, primeiro: n.primeiro || { c, r } });
+    }
+  }
+  return null;
+}
+
+/* ---------- simulação com a mesma física do jogo ---------- */
+function simular(ang, v, rastro) {
+  const b = { ...S.bola, vx: Math.cos(ang) * v, vy: Math.sin(ang) * v, saindo: false };
+  let ev = null;
+  for (let n = 0; n < 2400 && !ev; n++) {
+    ev = passoBola(b, CFG.PASSO);
+    if (rastro && n % 12 === 0) rastro.push([b.x, b.y]);
+  }
+  return { ev, x: b.x, y: b.y, ang, v };
+}
+const velocidade = f => 2 + f * (CFG.V_MAX - 2);
+
+/* Ângulos mirando a boca do gol: direto e de tabela nas laterais */
+function angulosDeGol(t, finos) {
+  const gy = t === "B" ? 14 : 0, lista = [];
+  for (let i = 0; i <= finos; i++) {
+    const x = CFG.GOL_E + 0.15 + (CFG.GOL_D - CFG.GOL_E - 0.3) * i / finos;
+    for (const alvo of [x, -x + 0.4, 19.6 - x]) lista.push(Math.atan2(gy - S.bola.y, alvo - S.bola.x));
+  }
+  return lista;
+}
+function chutesDeGol(t, finos, forcas, parar, rastros) {
+  const gols = [];
+  for (const a of angulosDeGol(t, finos)) for (const f of forcas) {
+    const rastro = rastros ? [] : null, res = simular(a, velocidade(f), rastro);
+    if (res.ev === golAFavor(t)) { res.rastro = rastro; gols.push(res); if (gols.length >= parar) return gols; }
+  }
+  return gols;
+}
+
+/* ---------- goleiro ---------- */
+const goleiro = t => S.bonecos.find(b => b.time === t && b.gk);
+function posicoesDoGoleiro(t) {
+  const gk = goleiro(t), lista = [], bola = casaBola(t);
+  for (const d of [0.25, 0.8, 1.5, 2.3]) for (let x = 2.3; x <= 7.7; x += 0.45) {
+    const y = t === "A" ? 14 - d : d, c = Math.floor(x), r = Math.floor(y);
+    const ocupante = bonecoEm(c, r);
+    if ((!ocupante || ocupante === gk) && !(bola.c === c && bola.r === r)) lista.push({ x, y });
+  }
+  return lista;
+}
+/* Testa cada posição contra os chutes possíveis e fica onde passam menos gols */
+function melhorGoleiro(t) {
+  const gk = goleiro(t), antes = { c: gk.c, r: gk.r }, atacante = outro(t);
+  const linhaY = t === "A" ? 13.4 : 0.6;
+  const idealX = 5 + (S.bola.x - 5) * clamp(Math.abs(linhaY - (t === "A" ? 14 : 0)) / Math.max(1, Math.abs(S.bola.y - (t === "A" ? 14 : 0))), 0, 1);
+  let melhor = null;
+  for (const p of posicoesDoGoleiro(t)) {
+    gk.c = p.x - 0.5; gk.r = p.y - 0.5;
+    const nota = chutesDeGol(atacante, 6, [0.45, 0.7, 1], 99).length + Math.abs(p.x - idealX) * 0.3 + Math.abs(p.y - linhaY) * 0.1;
+    if (!melhor || nota < melhor.nota) melhor = { ...p, nota };
+  }
+  gk.c = antes.c; gk.r = antes.r;
+  return melhor;
+}
+function ajustarGoleiro() {
+  const p = NIVEIS[nivel].esperta ? melhorGoleiro(iaLado)
+    : { x: 5 + (S.bola.x - 5) * 0.3, y: iaLado === "B" ? 0.6 : 13.4 };
+  const gk = goleiro(iaLado), c = Math.floor(p.x), r = Math.floor(p.y), k = casaBola(iaLado), d = bonecoEm(c, r);
+  if ((!d || d === gk) && !(k.c === c && k.r === r)) moverGoleiro(gk, p.x, p.y);
+}
+
+/* Vale a pena finalizar? Conta contra quantas posições do goleiro ainda sobra um gol */
+function chanceDeGol(t) {
+  const gk = goleiro(outro(t)), antes = { c: gk.c, r: gk.r };
+  const todas = posicoesDoGoleiro(outro(t)), amostra = todas.filter((_, i) => i % 6 === 0);
+  let com = 0;
+  for (const p of amostra) {
+    gk.c = p.x - 0.5; gk.r = p.y - 0.5;
+    if (chutesDeGol(t, 8, [0.5, 0.75, 1], 1).length) com++;
+  }
+  gk.c = antes.c; gk.r = antes.r;
+  return amostra.length ? com / amostra.length : 0;
+}
+
+/* ---------- chute e passe ---------- */
+function disparar(res) {
+  const a = res.ang + (Math.random() - 0.5) * 2 * NIVEIS[nivel].erro;
+  chutar(Math.cos(a) * res.v, Math.sin(a) * res.v);
+}
+/* Procura o melhor passe: terminar num jogador seu, o mais perto possível do gol */
+function melhorPasse(t) {
+  let melhor = null;
+  for (let i = 0; i < 96; i++) for (const f of [0.12, 0.22, 0.34, 0.48, 0.64, 0.82, 1]) {
+    const res = simular(i * Math.PI / 48, velocidade(f));
+    let nota;
+    if (res.ev === golAFavor(outro(t))) nota = -1000;
+    else if (res.ev === golAFavor(t)) nota = -200;            // gol sem Coloque-se é anulado
+    else if (res.ev === "fora") nota = -150;
+    else {
+      const k = casaDe(res.x, res.y), dono = bonecoEm(k.c, k.r);
+      nota = avanco(t, res.y) * 6 - Math.abs(res.x - 5) * 1.5;
+      if (dono && dono.time === t) nota += 100;
+      else if (dono) nota -= 160;
+      else {                                                   // disputa começa com o adversário
+        const perto = lado => Math.min(...S.bonecos.filter(b => b.time === lado && !b.gk).map(b => distCasas(b, k)));
+        nota += (perto(outro(t)) - perto(t)) * 25 - 45;
+      }
+    }
+    if (!melhor || nota > melhor.nota) melhor = { ...res, nota };
+  }
+  return melhor;
+}
+
+/* ---------- movimentos ---------- */
+function irAteABola(livres, k) {
+  const restam = S.fase === "disputa" ? 99 : 3 - movimentosUsados();
+  const rotas = livres.map(b => ({ b, rota: caminho(b, k) }))
+    .filter(o => o.rota && o.rota.passos <= restam)
+    .sort((x, y) => x.rota.passos - y.rota.passos || avanco(o2(x), x.b.r) - avanco(o2(y), y.b.r));
+  if (!rotas.length) return false;
+  const { b, rota } = rotas[0];
+  moverPara(b, rota.primeiro.c, rota.primeiro.r);
+  return true;
+}
+const o2 = o => o.b.time;
+
+/* Defesa: coloca jogadores no caminho dos chutes que dariam gol no nosso lado */
+function bloquear(livres) {
+  const inimigo = outro(iaLado);
+  const linhas = chutesDeGol(inimigo, 8, [0.5, 0.75, 1], 60, true);
+  if (!linhas.length) return false;
+  const cortadas = q => linhas.filter(l => l.rastro.some(([x, y]) => Math.hypot(x - q.c - 0.5, y - q.r - 0.5) < 0.42)).length;
+  let melhor = null;
+  for (const b of livres) {
+    const atual = cortadas(b);
+    for (const d of destinos(b)) {
+      const ganho = cortadas(d) - atual;
+      if (ganho > 0 && (!melhor || ganho > melhor.ganho)) melhor = { b, d, ganho };
+    }
+  }
+  if (!melhor) return false;
+  moverPara(melhor.b, melhor.d.c, melhor.d.r);
+  return true;
+}
+
+/* Um movimento tático. Devolve false quando não há mais o que fazer */
+function moverIA() {
+  const t = iaLado, k = casaBola(t), naBola = bonecoEm(k.c, k.r), esperta = NIVEIS[nivel].esperta;
+  const livres = S.bonecos.filter(b => b.time === t && !b.gk && b !== naBola && destinos(b).length);
+  if (!livres.length) return false;
+  // 1) ganhar a casa da bola (no ataque libera o Coloque-se; na defesa impede o adversário)
+  if (!naBola && irAteABola(livres, k)) return true;
+  const atacando = S.posse === t;
+  if (esperta && !atacando && S.fase !== "disputa" && bloquear(livres)) return true;
+  // 2) posicionamento: apoio à frente no ataque, muralha na defesa
+  const fr = t === "B" ? 1 : -1, meuGol = t === "B" ? 0 : 13;
+  const alvos = atacando
+    ? [[k.c - 2, k.r + 2 * fr], [k.c + 2, k.r + 2 * fr], [4, k.r + 4 * fr], [5, k.r + 3 * fr]]
+    : [[k.c, k.r - fr], [(k.c + 5) >> 1, (k.r + meuGol) >> 1], [k.c + (k.c < 5 ? 1 : -1), k.r - 2 * fr]];
+  if (S.fase === "disputa") alvos.unshift([k.c, k.r]);
+  let melhor = null;
+  for (const b of livres) for (const d of destinos(b)) for (const [c, r] of alvos) {
+    const dist = q => Math.hypot(q.c - clamp(c, 0, 9), q.r - clamp(r, 0, 13));
+    const ganho = dist(b) - dist(d), nota = ganho - dist(d) * 0.15;
+    if (ganho > 0 && (!melhor || nota > melhor.nota)) melhor = { b, d, nota };
+  }
+  if (!melhor && S.fase === "disputa") melhor = { b: livres[0], d: destinos(livres[0])[0] };
+  if (!melhor) return false;
+  moverPara(melhor.b, melhor.d.c, melhor.d.r);
+  return true;
+}
+
+/* ---------- decisão da jogada ---------- */
+function jogadaIA() {
+  const t = iaLado, esperta = NIVEIS[nivel].esperta;
+  const vaiFinalizar = () => podeFinalizar() && (esperta
+    ? chanceDeGol(t) >= 0.5
+    : avanco(t, S.bola.y) > 8);
+  switch (S.fase) {
+    case "mov": {
+      if (vaiFinalizar()) return finalizar();
+      if (S.posse !== t) { ajustarGoleiro(); if (movimentosUsados() >= 3 || !moverIA()) avancar(); return; }
+      if (movimentosUsados() < 3 && moverIA()) return;
+      return avancar();
+    }
+    case "toque": {
+      if (vaiFinalizar()) return finalizar();
+      const passe = melhorPasse(t);
+      if (podeFinalizar() && passe.nota < 90 && avanco(t, S.bola.y) > 7) return finalizar();
+      return disparar(passe);
+    }
+    case "disputa": if (!moverIA()) avancar(); return;
+    case "chute": {
+      const gols = chutesDeGol(t, 30, [0.4, 0.55, 0.7, 0.85, 1], 12);
+      if (!gols.length) return disparar(melhorPasse(t));
+      // prefere o gol com mais folga (vizinhos também entram)
+      const folga = g => [-0.02, -0.01, 0.01, 0.02].filter(d => simular(g.ang + d, g.v).ev === golAFavor(t)).length;
+      return disparar(gols.map(g => ({ g, f: folga(g) })).sort((a, b) => b.f - a.f)[0].g);
+    }
+    case "gk": ajustarGoleiro(); return avancar();
+    case "form": return avancar();
+  }
+}
+
+function pensarIA() {
+  if (modo !== "ia" || S.vez !== iaLado || S.fase === "rolando" || PARADAS.includes(S.fase) || !$("config").hidden) {
+    iaChave = "";
+    return;
+  }
+  const chave = [S.fase, S.etapa, S.disputa].join("|"), agora = Date.now();
+  if (chave !== iaChave) { iaChave = chave; iaQuando = agora + 800; return; }
+  if (agora < iaQuando) return;
+  iaQuando = agora + 600;                         // pausa para você acompanhar
+  agir(jogadaIA);
+}
 
 /* ====================== REDE ====================== */
 const aleatorio = () => Math.random().toString(36).slice(2, 10).padEnd(8, "0");
@@ -1097,8 +1341,8 @@ function entrarSala(codigo) {
   conectar();
 }
 
-function jogarOffline() {
-  modo = "offline"; $("menu").hidden = true;
+function jogarOffline(tipo) {
+  modo = tipo; $("menu").hidden = true;
   totalGols = 0;
   novaPartida();
 }
@@ -1122,7 +1366,12 @@ function abrirConfig() {
 function iniciarTelas() {
   const clique = (id, fn) => $(id).addEventListener("click", seguro(fn));
   clique("btCriar", () => entrarSala(aleatorio()));
-  clique("btOffline", jogarOffline);
+  clique("btOffline", () => jogarOffline("offline"));
+  clique("btIA", () => jogarOffline("ia"));
+  clique("btNivel", () => {
+    nivel = (nivel + 1) % NIVEIS.length;
+    $("btNivel").textContent = "🤖 IA: " + NIVEIS[nivel].nome;
+  });
   clique("btCodigo", () => { $("codigoCampo").hidden = false; $("inCodigo").focus(); });
   clique("btEntrar", () => {
     const codigo = $("inCodigo").value.trim().toLowerCase();
@@ -1156,6 +1405,7 @@ function loop(t) {
     const dt = Math.min(0.05, ultimo ? (t - ultimo) / 1000 : 0);
     ultimo = t;
     relogios();
+    pensarIA();
     sincronizar();                              // antes da física: envia o chute
     atualizarBola(dt);
     sincronizar();
@@ -1179,7 +1429,7 @@ try {
   $("btFinal").addEventListener("click", seguro(() => (podeFinalizar() ? finalizar() : passar())));
   $("btAvancar").addEventListener("click", seguro(avancar));
   $("btReiniciar").addEventListener("click", seguro(() => {
-    if ((modo === "offline" || eu) && confirm("Reiniciar a partida?")) {
+    if ((modo === "offline" || modo === "ia" || eu) && confirm("Reiniciar a partida?")) {
       totalGols = 0; novaPartida(); atualizarHUD(); $("config").hidden = true;
     }
   }));
