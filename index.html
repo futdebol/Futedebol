@@ -79,6 +79,12 @@
   #penCampo { display:flex; flex-direction:column; gap:8px; } #penCampo[hidden], #formNivel[hidden] { display:none; }
   #nivelOpcoes { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin-top:6px; }
   #nivelOpcoes button { padding:10px 2px; font-size:13px; }
+  #tempoOpcoes { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-top:6px; }
+  #tempoOpcoes button { padding:10px 2px; font-size:13px; }
+  #tempoOpcoes button.marcada { border:2px solid var(--ouro); background:#3a3412; }
+  #legenda { position:fixed; left:50%; bottom:calc(92px + env(safe-area-inset-bottom)); transform:translateX(-50%); z-index:6; width:max-content; max-width:92vw;
+             background:#000c; color:#fff; border:1px solid var(--ouro); border-radius:999px; padding:7px 14px; font-weight:800; font-size:14px; text-align:center; pointer-events:none; }
+  #legenda[hidden] { display:none; }
   #nivelOpcoes button.marcada { border:2px solid var(--ouro); background:#3a3412; }
   #formOpcoes button.marcada { border:2px solid var(--ouro); background:#3a3412; }
   .time { display:flex; align-items:center; justify-content:center; gap:5px; min-width:0; overflow:hidden; }
@@ -179,6 +185,12 @@
     <h2 id="formTitulo">Escolha sua formação</h2>
     <p class="aviso" id="formAdv" style="color:var(--suave)"></p>
     <div id="formOpcoes"></div>
+    <div id="formTempo">
+      <b>Duração de cada tempo</b>
+      <div id="tempoOpcoes">
+        <button data-s="180">3 min</button><button data-s="300">5 min</button><button data-s="600">10 min</button>
+      </div>
+    </div>
     <div id="formNivel" hidden>
       <b>Dificuldade da IA</b>
       <div id="nivelOpcoes"></div>
@@ -223,6 +235,9 @@
     <h2>Configuração</h2>
     <button class="grande" id="btSom">🔊 Som: ligado</button>
     <button class="grande" id="btNivel">🤖 IA: Mestre</button>
+    <button class="grande" id="btNarrador">🎙️ Narrador: ligado</button>
+    <button class="grande" id="btTestarVoz">🔈 Testar voz</button>
+    <p class="aviso" id="avisoVoz" style="color:var(--suave)"></p>
     <button class="grande" id="btTela">⛶ Tela cheia: ligada</button>
     <button class="grande" id="btVibra">📳 Vibração: ligada</button>
     <button class="grande so-jogo" id="btTutorial">❓ Como jogar</button>
@@ -259,6 +274,7 @@
   </div>
 </div>
 <div id="gol"><b>GOOOL!</b></div>
+<div id="legenda" aria-live="polite" hidden></div>
 <canvas id="festa" aria-hidden="true"></canvas>
 
 <script>
@@ -523,6 +539,15 @@ function confirmarFormacao(time) {
   log(NOME[time] + " vai jogar no " + S.formacoes[time] + ".");
   atualizarHUD();
 }
+let duracaoPref = CFG.DURACAO_TEMPO;
+try { const d = Number(localStorage.getItem("fdDuracao")); if ([180, 300, 600].includes(d)) duracaoPref = d; } catch (_) {}
+function escolherDuracao(seg) {
+  if (S.fase !== "pronto" || (modo === "online" && eu !== "A")) return;
+  duracaoPref = S.duracao = S.resta = seg;
+  try { localStorage.setItem("fdDuracao", seg); } catch (_) {}
+  log("Partida com 2 tempos de " + seg / 60 + " minutos.");
+  atualizarHUD();
+}
 function telaDeFormacao() {
   const time = timeEscolhendo();
   $("formacao").hidden = !time;
@@ -530,6 +555,10 @@ function telaDeFormacao() {
   $("formTitulo").textContent = modo === "offline" ? "Formação do " + NOME[time] : "Escolha sua formação";
   $("formAdv").textContent = modo === "ia" ? "A IA vai de " + S.formacoes.B : "";
   $("formNivel").hidden = modo !== "ia";
+  for (const bt of $("tempoOpcoes").children) {
+    bt.classList.toggle("marcada", Number(bt.dataset.s) === S.duracao);
+    bt.disabled = modo === "online" && eu !== "A";       // online: quem criou a sala escolhe
+  }
   marcarNivel();
   for (const bt of $("formOpcoes").children)
     bt.classList.toggle("marcada", bt.dataset.f === S.formacoes[time]);
@@ -572,7 +601,7 @@ function novaPartida() {
   for (const t of ["A", "B"]) NOME[t] = times[t]?.nome || "Time " + t;
   S = { times, formacoes, prontos: { A: false, B: modo === "ia" }, bonecos: formacaoPadrao(formacoes), bola: novaBola(5, 7), gols: { A: 0, B: 0 }, posse: "A",
         fase: "mov", etapa: 0, vez: "A", movidos: {}, hist: [], sel: null, disputa: 0, toques: [],
-        periodo: 1, resta: CFG.DURACAO_TEMPO, turno: 0, chave: "",
+        periodo: 1, duracao: duracaoPref, resta: duracaoPref, turno: 0, chave: "",
         penaltis: null, escolha: { bat: null, gk: null }, motivoPen: "", vencedorPen: null, revanche: { A: false, B: false },
         stats: { A: zeroStats(), B: zeroStats() }, tempoPosse: { A: 0, B: 0 }, destaques: {}, autorChute: null };
   clearTimeout(timerFim); timerFim = 0; fimFechado = false; $("fim").hidden = true; pararFesta();
@@ -687,7 +716,7 @@ function avancar() {
       novaRodada("A");
       return;
     case "intervalo":
-      S.periodo = 2; S.resta = CFG.DURACAO_TEMPO;
+      S.periodo = 2; S.resta = S.duracao;
       log("Começa o 2º tempo! Saída do Time B.");
       bip(988, 0.4);
       novaRodada("B");
@@ -1033,6 +1062,11 @@ function atualizarBola(dt) {
     S.resto -= CFG.PASSO; S.tempo += CFG.PASSO;
     const contatos = [], time = S.vez;
     let ev = passoBola(S.bola, CFG.PASSO, contatos);
+    if (contatos.includes("trave") && performance.now() - ultimaTrave > 1500) {
+      ultimaTrave = performance.now();
+      falaPendente = { peso: 7, texto: um("Na trave!", "Explodiu na trave!") };
+      if (narrador && !timerFala) timerFala = setTimeout(falar, 60);
+    }
     for (const t of contatos) if (typeof t === "object") {
       if (S.toques[S.toques.length - 1] !== t) {
         S.toques.push(t);
@@ -1170,6 +1204,91 @@ function circulo(g, x, y, r, cor, borda, esp) {
   if (borda) { g.strokeStyle = borda; g.lineWidth = esp || 0.05; g.stroke(); }
 }
 
+/* ====================== NARRADOR ====================== */
+let narrador = true, semNarracao = false, falaPendente = null, timerFala = 0, timerLegenda = 0, ultimaTrave = 0;
+try { narrador = localStorage.getItem("fdNarrador") !== "0"; } catch (_) {}
+const um = (...frases) => frases[Math.floor(Math.random() * frases.length)];
+/* [padrão no registro do jogo, prioridade, frase] */
+const LANCES = [
+  [/^GOL do (.+?)!.*\(contra\)/, 9, m => um("Gol contra! Que lance, ponto para o " + m[1] + "!", "Ih, foi contra! Gol do " + m[1] + "!")],
+  [/^GOL do (.+?)!/, 9, m => um("Goooool! É do " + m[1] + "!", "É rede! Golaço do " + m[1] + "!", "Gooool! O " + m[1] + " balança a rede!")],
+  [/^Pênalti do (.+): GOL/, 9, m => um("Converteu! Gol do " + m[1] + "!", "Bateu bem demais! É gol do " + m[1] + "!")],
+  [/^Pênalti do (.+): não/, 9, m => um("Não entrou! O " + m[1] + " desperdiça!", "Pegou! Que momento!")],
+  [/^(.+) vence nos pênaltis/, 10, m => "Acabou! O " + m[1] + " vence nos pênaltis!"],
+  [/^Fim de jogo\. (.+) \(/, 10, m => "Apita o árbitro! Fim de jogo. " + m[1] + "!"],
+  [/^Empate! A decisão/, 10, () => "Tudo igual! Vamos para os pênaltis!"],
+  [/^Fim do 1º/, 8, () => "Fim do primeiro tempo!"],
+  [/^Começa o 1º/, 8, () => um("Rola a bola! Começa o jogo!", "Bola rolando no FutDebol!")],
+  [/^Começa o 2º/, 8, () => "Começa o segundo tempo!"],
+  [/^Disputa de pênaltis/, 8, () => "É disputa de pênaltis, haja coração!"],
+  [/^Defesa do goleiro do (.+)!/, 8, m => um("Que defesa do goleiro do " + m[1] + "!", "Espalmou! Salvou o " + m[1] + "!")],
+  [/^Gol anulado/, 8, () => um("Anulado! Não valeu!", "Não vale! Gol anulado.")],
+  [/^COLOQUE-SE! (.+) vai/, 6, m => um("Olha o perigo! O " + m[1] + " vai finalizar!", "Coloque-se, goleiro! Lá vem o " + m[1] + "!")],
+  [/Escanteio para o (.+)\./, 4, m => "Escanteio para o " + m[1] + "."],
+  [/Tiro de meta/, 3, () => um("Pra fora! Tiro de meta.", "Passou longe!")],
+  [/Lateral para o (.+)\./, 3, m => "Lateral para o " + m[1] + "."],
+  [/^Disputa de bola/, 4, () => um("Bola dividida!", "Quem chega primeiro?")],
+  [/adversário: posse do (.+)\./, 4, m => um("Roubou a bola! É do " + m[1] + ".", "O " + m[1] + " recupera!")],
+  [/perdeu a vez/, 5, () => um("Demorou demais, perdeu a vez!", "O tempo estourou!")]
+];
+/* Vários registros chegam juntos: fala só o lance mais importante */
+function narrar(msg) {
+  if (!narrador) return;
+  for (const [padrao, peso, frase] of LANCES) {
+    const m = msg.match(padrao);
+    if (!m) continue;
+    if (!falaPendente || peso > falaPendente.peso) falaPendente = { peso, texto: frase(m) };
+    if (!timerFala) timerFala = setTimeout(falar, 60);
+    return;
+  }
+}
+function falar() {
+  const { texto } = falaPendente || {};
+  falaPendente = null; timerFala = 0;
+  if (!texto || !narrador) return;
+  $("legenda").textContent = "🎙️ " + texto;
+  $("legenda").hidden = false;
+  clearTimeout(timerLegenda);
+  timerLegenda = setTimeout(() => ($("legenda").hidden = true), 2800);
+  if (somLigado) dizer(texto);                          // sem voz no aparelho: fica a legenda
+}
+/* Fala o texto. "avisar" recebe o motivo quando o aparelho não consegue */
+let falaAtual = null, timerVoz = 0;
+function dizer(texto, avisar = () => {}) {
+  const sintese = window.speechSynthesis;
+  if (!sintese || !window.SpeechSynthesisUtterance) return avisar("Este navegador não tem voz. Abra o link do jogo no Chrome.");
+  try {
+    const ocupado = sintese.speaking || sintese.pending;
+    if (ocupado) sintese.cancel();
+    clearTimeout(timerVoz);
+    // no Android, falar logo após cancelar costuma sair mudo: espera um instante
+    timerVoz = setTimeout(() => {
+      const voz = falaAtual = new SpeechSynthesisUtterance(texto);   // guardada para o navegador não descartar
+      voz.lang = "pt-BR"; voz.rate = 1.1; voz.volume = 1;
+      const pt = sintese.getVoices().find(v => /^pt[-_]BR/i.test(v.lang));
+      if (pt) voz.voice = pt;
+      let comecou = false;
+      voz.onstart = () => { comecou = true; avisar("Voz tocando. Se não ouviu, aumente o volume de mídia do celular."); };
+      voz.onerror = e => avisar("A voz falhou (" + (e.error || "erro") + "). Confira a \"Conversão de texto em voz\" nas configurações do celular.");
+      sintese.resume();
+      sintese.speak(voz);
+      setTimeout(() => { if (!comecou && falaAtual === voz) avisar("O celular não respondeu. Confira a \"Conversão de texto em voz\" nas configurações e se há voz em português instalada."); }, 2500);
+    }, ocupado ? 150 : 0);
+  } catch (_) { avisar("Não foi possível usar a voz neste navegador."); }
+}
+function testarVoz() {
+  const aviso = $("avisoVoz");
+  aviso.textContent = "Testando…";
+  if (!somLigado) return (aviso.textContent = "O som do jogo está desligado. Ligue em 🔊 Som.");
+  dizer("Gooool! A voz do narrador está funcionando!", msg => (aviso.textContent = msg));
+}
+function calarNarrador() {
+  clearTimeout(timerFala); timerFala = 0; falaPendente = null;
+  $("legenda").hidden = true;
+  try { window.speechSynthesis?.cancel(); } catch (_) {}
+}
+function rotuloNarrador() { $("btNarrador").textContent = "🎙️ Narrador: " + (narrador ? "ligado" : "desligado"); }
+
 /* ====================== TELA CHEIA ====================== */
 /* O navegador só permite entrar em tela cheia a partir de um toque: fazemos isso no primeiro */
 let telaCheia = true;
@@ -1202,7 +1321,7 @@ const AZ = "#1d5fd1", VM = "#a3202e", GK = "#e07b00";
 const GOL_DESENHO = dq(70, 4, 60, 12) + dq(45, 16, 110, 40);
 
 const TUTORIAL = [
-  ["O jogo", ["11 contra 11, em <b>2 tempos de 5 minutos</b>.", "Vence quem fizer mais gols.", "Empatou? Decide nos <b>pênaltis</b>."],
+  ["O jogo", ["11 contra 11, em <b>2 tempos</b> de 3, 5 ou 10 minutos.", "Vence quem fizer mais gols.", "Empatou? Decide nos <b>pênaltis</b>."],
     dq(20, 8, 160, 104) + `<path d="M100 8V112" stroke="#fff" stroke-width="2"/>` + dq(86, 46, 28, 28) + db(100, 60) + dj(60, 40, VM, 9) + dj(60, 82, VM, 7) + dj(140, 40, AZ, 5) + dj(140, 82, AZ, 8)],
   ["Movimentos", ["Cada time tem <b>3 movimentos</b> por rodada.", "<b>1 boneco</b> anda até 3 casas, ou <b>3 bonecos</b> andam 1 casa.", "Vale diagonal, sem pular ninguém.", "Quem tem a bola move primeiro. <b>10 segundos</b>."],
     [0, 1, 2, 3].map(i => dq(20 + i * 40, 40, 40, 40)).join("") + dj(40, 60, VM, 7) + ds(54, 60, 166, 60) + dt(100, 100, "até 3 casas")],
@@ -1589,6 +1708,7 @@ function log(msg) {
   const li = document.createElement("li");
   li.textContent = msg;
   $("log").insertBefore(li, $("log").firstChild);
+  if (!semNarracao) narrar(msg);
 }
 function mostrarBanner(msg, ms) {
   const b = $("banner");
@@ -1699,7 +1819,7 @@ function registrar(ev, time) {
       destacar(desvio ? desvio.id : S.autorChute, "gols");
     } else if (!gol) {
       const gk = S.toques.find(b => b.gk && b.time === def);
-      if (gk) { S.stats[def].defesas++; destacar(gk.id, "defesas"); }
+      if (gk) { S.stats[def].defesas++; destacar(gk.id, "defesas"); log("Defesa do goleiro do " + NOME[def] + "!"); }
     }
   } else if (ev === "parou") {
     const k = casaBola(time), b = bonecoEm(k.c, k.r);
@@ -2102,7 +2222,7 @@ const pacote = () => ({ bonecos: S.bonecos, bola: S.bola, gols: S.gols, posse: S
   finalizacao: S.finalizacao,
   times: S.times, formacoes: S.formacoes, prontos: S.prontos,
   etapa: S.etapa, vez: S.vez, movidos: S.movidos, disputa: S.disputa,
-  soPenaltis: S.soPenaltis, penaltis: S.penaltis, escolha: S.escolha, motivoPen: S.motivoPen, vencedorPen: S.vencedorPen, revanche: S.revanche,
+  soPenaltis: S.soPenaltis, duracao: S.duracao, penaltis: S.penaltis, escolha: S.escolha, motivoPen: S.motivoPen, vencedorPen: S.vencedorPen, revanche: S.revanche,
   stats: S.stats, tempoPosse: S.tempoPosse, destaques: S.destaques, autorChute: S.autorChute,
   log: [...$("log").children].slice(0, 40).map(li => li.textContent) });
 /* Com a bola rolando, a posição não conta como mudança */
@@ -2117,8 +2237,16 @@ function aplicar(estado) {
   Object.assign(S, resto, { sel: null, hist: [], toques: [], resto: 0, tempo: 0 });
   soPen = !!S.soPenaltis;
   mira = null; arrasto = null;
+  // narra só o que é novo para este aparelho
+  const antigas = [...$("log").children].map(li => li.textContent);
+  let novas = 0;
+  while (novas < linhas.length && !linhas.slice(novas).every((l, i) => antigas[i] === undefined ? false : l === antigas[i])) novas++;
+  if (antigas.length === 0) novas = 0;
   $("log").textContent = "";
+  semNarracao = true;
   linhas.slice().reverse().forEach(log);
+  semNarracao = false;
+  linhas.slice(0, Math.min(novas, 6)).reverse().forEach(narrar);
   assinatura = assinar(pacote());
   atualizarHUD();
   publicarMeuTime();
@@ -2141,6 +2269,7 @@ function sincronizar() {
         if (p.prontos[eu] && S.fase === "pronto" && !S.prontos[eu]) {
           escolherFormacao(eu, p.formacoes[eu]); confirmarFormacao(eu);
         }
+        if (eu === "A" && S.fase === "pronto" && p.duracao !== S.duracao) escolherDuracao(p.duracao);
         if (p.revanche[eu] && S.fase === "fim" && !S.revanche[eu]) pedirRevanche();
       }
       else conectar();                          // servidor reiniciou
@@ -2221,6 +2350,7 @@ function sairParaMenu() {
   trocarEndereco(location.pathname);
   totalGols = 0;
   novaPartida();
+  calarNarrador();
   $("espera").hidden = true; $("config").hidden = true; $("tutorial").hidden = true; $("menu").hidden = false;
   previaEstadio();
 }
@@ -2272,6 +2402,16 @@ function iniciarTelas() {
   clique("btPerfil", abrirPerfil);
   clique("btTutorial", abrirTutorial);
   clique("btTela", alternarTelaCheia);
+  clique("btNarrador", () => {
+    narrador = !narrador;
+    try { localStorage.setItem("fdNarrador", narrador ? "1" : "0"); } catch (_) {}
+    if (!narrador) calarNarrador();
+    rotuloNarrador();
+  });
+  rotuloNarrador();
+  clique("btTestarVoz", testarVoz);
+  try { window.speechSynthesis?.getVoices(); } catch (_) {}     // já começa a carregar as vozes
+  for (const bt of $("tempoOpcoes").children) bt.addEventListener("click", seguro(() => escolherDuracao(Number(bt.dataset.s))));
   rotuloTela();
   if (!document.documentElement.requestFullscreen) $("btTela").hidden = true;
   if (window.matchMedia("(pointer: coarse)").matches)       // só em celular e tablet
