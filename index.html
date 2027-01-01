@@ -58,6 +58,10 @@
   #btFinal:not(.passe):not(:disabled) { background:linear-gradient(#ffe27a,#f2bd14); color:#1a1200; border-color:#fff1b0; }
   #barra #btFinal:not(.passe):not(:disabled) ~ #btAvancar { background:var(--painel); border-color:#ffffff24; font-size:13px; }
 
+  .escolha-estadio { display:flex; gap:8px; align-items:center; }
+  .escolha-estadio button { flex:1; min-width:0; align-self:stretch; }
+  canvas#previaEstadio { width:92px; height:129px; flex:none; border-radius:10px; border:1px solid #ffffff44; cursor:default; touch-action:auto; }
+
   /* Telas sobrepostas */
   .tela { position:fixed; inset:0; z-index:10; display:flex; overflow:auto; padding:22px; background:#06101acc; backdrop-filter:blur(7px); -webkit-backdrop-filter:blur(7px); transition:opacity .35s; }
   .tela[hidden] { display:none; }
@@ -67,6 +71,10 @@
   #formOpcoes { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
   #formOpcoes button { padding:8px 4px; font-size:14px; }
   #formOpcoes svg { display:block; width:100%; height:58px; margin-bottom:4px; fill:#fff; background:#1a6237; border-radius:8px; }
+  #penCampo { display:flex; flex-direction:column; gap:8px; } #penCampo[hidden], #formNivel[hidden] { display:none; }
+  #nivelOpcoes { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin-top:6px; }
+  #nivelOpcoes button { padding:10px 2px; font-size:13px; }
+  #nivelOpcoes button.marcada { border:2px solid var(--ouro); background:#3a3412; }
   #formOpcoes button.marcada { border:2px solid var(--ouro); background:#3a3412; }
   .time { display:flex; align-items:center; justify-content:center; gap:5px; min-width:0; overflow:hidden; }
   .time img { width:20px; height:20px; flex:none; } .time span { min-width:0; white-space:normal; line-height:1.1; font-size:11px; overflow-wrap:anywhere; }
@@ -140,12 +148,21 @@
     <button class="grande verde" id="btCriar">Criar partida online</button>
     <button class="grande" id="btIA">🤖 Jogar contra a IA</button>
     <button class="grande" id="btOffline">Offline: 2 jogadores</button>
+    <button class="grande" id="btPenaltis">🥅 Disputa de pênaltis</button>
+    <div id="penCampo" hidden>
+      <button class="grande" id="btPenIA">🤖 Pênaltis contra a IA</button>
+      <button class="grande verde" id="btPenOnline">🌐 Pênaltis online (criar sala)</button>
+    </div>
     <button class="grande" id="btCodigo">Entrar com código</button>
     <div id="codigoCampo" hidden>
       <input id="inCodigo" maxlength="24" placeholder="código" autocapitalize="none" autocomplete="off" spellcheck="false">
       <button class="grande verde" id="btEntrar">Entrar</button>
     </div>
     <button class="grande" id="btPerfil">👕 Personalizar meu time</button>
+    <div class="escolha-estadio">
+      <button class="grande" id="btEstadioMenu">🏟️ Estádio</button>
+      <canvas id="previaEstadio" width="232" height="325" aria-label="Miniatura do estádio escolhido"></canvas>
+    </div>
     <p class="aviso" id="avisoMenu"></p>
     <button class="grande discreto" id="btConfigMenu">⚙ Configuração</button>
   </div>
@@ -156,6 +173,10 @@
     <h2 id="formTitulo">Escolha sua formação</h2>
     <p class="aviso" id="formAdv" style="color:var(--suave)"></p>
     <div id="formOpcoes"></div>
+    <div id="formNivel" hidden>
+      <b>Dificuldade da IA</b>
+      <div id="nivelOpcoes"></div>
+    </div>
     <button class="grande verde" id="btFormOk">Confirmar formação ✔</button>
     <button class="grande discreto" id="btFormSair">Voltar ao menu</button>
   </div>
@@ -226,6 +247,7 @@ const CFG = {
   COLS: 10, ROWS: 14,
   MX: 0.8, MY: 1.12,            // margens (em casas) ao redor do campo
   R_BONECO: 0.204, R_BOLA: 0.2,  // bonecos 40% menores
+  R_GOLEIRO: 0.2346,            // goleiro 15% maior que os demais
   GOL_E: 3.95, GOL_D: 6.05,     // traves (2,1 casas)
   FUNDO_GOL: 0.6,
   ATRITO: 6,                    // desaceleração de rolagem (casas/s²)
@@ -253,6 +275,7 @@ let S;                                   // estado da partida
 let tela = { ctx: null, u: 30, w: 0, h: 0 };
 let mira = null;                         // {x,y} do ponteiro durante o arraste
 let arrasto = null;                      // goleiro sendo arrastado
+let soPen = false;                       // modo "só disputa de pênaltis"
 let somLigado = true, audio = null, parado = false, ultimo = 0, timerBanner = 0, timerDica = 0;
 
 /* Formação padrão: Time A defende embaixo; Time B é o espelho */
@@ -363,8 +386,8 @@ function escudoDe(p) {
 let chaveTimes = "";
 function aplicarTimes() {
   for (const t of ["A", "B"]) NOME[t] = S.times[t]?.nome || "Time " + t;
-  const chave = uniforme("A").c1 + uniforme("B").c1;
-  if (chave !== chaveTimes) { chaveTimes = chave; if (tela.ctx) redimensionar(); }
+  const chave = ["A", "B"].map(t => { const u = uniforme(t); return [u.c1, u.c2, u.padrao, u.forma, u.img?.length, NOME[t]].join(); }).join("|");
+  if (chave !== chaveTimes) { chaveTimes = chave; if (tela.ctx) { redimensionar(); previaEstadio(); } }
 }
 /* Online: envia o meu time para o adversário (vai junto com o estado) */
 function publicarMeuTime() {
@@ -485,10 +508,22 @@ function telaDeFormacao() {
   if (!time) return;
   $("formTitulo").textContent = modo === "offline" ? "Formação do " + NOME[time] : "Escolha sua formação";
   $("formAdv").textContent = modo === "ia" ? "A IA vai de " + S.formacoes.B : "";
+  $("formNivel").hidden = modo !== "ia";
+  marcarNivel();
   for (const bt of $("formOpcoes").children)
     bt.classList.toggle("marcada", bt.dataset.f === S.formacoes[time]);
 }
+function marcarNivel() {
+  $("btNivel").textContent = "🤖 IA: " + NIVEIS[nivel].nome;
+  [...$("nivelOpcoes").children].forEach((bt, i) => bt.classList.toggle("marcada", i === nivel));
+}
 function montarOpcoes() {
+  NIVEIS.forEach((n, i) => {
+    const bt = document.createElement("button");
+    bt.textContent = n.nome;
+    bt.addEventListener("click", seguro(() => { nivel = i; marcarNivel(); }));
+    $("nivelOpcoes").appendChild(bt);
+  });
   for (const [nome, linha] of Object.entries(FORMACOES)) {
     const bt = document.createElement("button");
     bt.dataset.f = nome;
@@ -521,8 +556,15 @@ function novaPartida() {
         stats: { A: zeroStats(), B: zeroStats() }, tempoPosse: { A: 0, B: 0 }, destaques: {}, autorChute: null };
   clearTimeout(timerFim); timerFim = 0; fimFechado = false; $("fim").hidden = true; pararFesta();
   mira = null; arrasto = null;
+  rastroIA.clear();
   log("Partida pronta. Saída do Time A.");
   S.fase = "pronto";
+  S.soPenaltis = soPen;
+  if (soPen) {                                 // sem partida: vai direto para as cobranças
+    Object.assign(S, { fase: "prepen", penaltis: { A: [], B: [] }, prontos: { A: true, B: true } });
+    $("log").textContent = "";
+    log("Disputa de pênaltis.");
+  }
   atualizarHUD();
 }
 
@@ -542,6 +584,7 @@ function donoDaBola(time) {
   return b && b.time === time ? b : null;
 }
 const naArea = (time, c, r) => c >= 2 && c <= 7 && (time === "A" ? r >= 11 : r <= 2);
+const raioDe = b => (b.gk ? CFG.R_GOLEIRO : CFG.R_BONECO);
 const noProprioCampo = (time, r) => (time === "A" ? r >= 7 : r <= 6);
 
 /* Regra dos 3 movimentos: 1 boneco até 3 casas OU até 3 bonecos com 1 casa cada */
@@ -583,7 +626,7 @@ function goleiroLivre(b) {
 }
 /* Mantém o goleiro inteiro dentro da própria grande área (coordenadas do centro) */
 function limitarNaArea(time, x, y) {
-  const R = CFG.R_BONECO, y0 = time === "A" ? 11 : 0;
+  const R = CFG.R_GOLEIRO, y0 = time === "A" ? 11 : 0;
   return { x: clamp(x, 2 + R, 8 - R), y: clamp(y, y0 + R, y0 + 3 - R) };
 }
 function moverGoleiro(b, x, y) {
@@ -780,6 +823,9 @@ function bolaFora(time, x, y) {
   repor(novo, c, r, boneco);
 }
 
+/* Gol tabelado em jogador de linha adversário não vale; no goleiro ou no próprio time, vale */
+const desviouNoAdversario = (toques, time) => toques.some(b => typeof b === "object" && b.time !== time && !b.gk);
+
 function marcarGol(autor) {                    // autor = time que pontuou
   S.gols[autor]++;
   const chutou = S.vez, desvios = S.toques.filter(b => b.time === chutou);
@@ -858,7 +904,7 @@ function relogios() {
   } else if (correndo && limiteDaJogada() && S.turno <= 0 && decide(S.turno)) perdeuAVez();
 
   const resta = Math.max(0, Math.ceil(S.resta));
-  const texto = S.penaltis ? "PÊN " + golsPen(ladoEsq()) + " × " + golsPen(outro(ladoEsq())) : S.periodo + "ºT " + String(Math.floor(resta / 60)).padStart(2, "0") + ":" + String(resta % 60).padStart(2, "0");
+  const texto = S.soPenaltis ? "PÊNALTIS" : S.penaltis ? "PÊN " + golsPen(ladoEsq()) + " × " + golsPen(outro(ladoEsq())) : S.periodo + "ºT " + String(Math.floor(resta / 60)).padStart(2, "0") + ":" + String(resta % 60).padStart(2, "0");
   const seg = limiteDaJogada() ? Math.max(0, Math.ceil(S.turno)) : "";
   if (texto + "/" + seg === mostrado) return;
   mostrado = texto + "/" + seg;
@@ -874,7 +920,7 @@ function relogios() {
 /* Avança um sub-passo. Retorna null, "parou", "fora", "golCima" ou "golBaixo". */
 function passoBola(b, h, contatos) {
   const R = CFG.R_BOLA;
-  let v = Math.hypot(b.vx, b.vy);
+  let v = Math.sqrt(b.vx * b.vx + b.vy * b.vy);
   if (v <= CFG.ATRITO * h) { b.vx = b.vy = 0; return "parou"; }
   const k = (v - CFG.ATRITO * h) / v;
   b.vx *= k; b.vy *= k; v *= k;
@@ -897,14 +943,15 @@ function passoBola(b, h, contatos) {
   if (b.x < -R || b.x > 10 + R || (!naBoca && (b.y < -R || b.y > 14 + R))) return "fora";
 
   // Traves e bonecos: colisão círculo-círculo com separação (push-out)
-  for (const gx of [CFG.GOL_E, CFG.GOL_D]) for (const gy of [0, 14]) colidir(b, gx, gy, 0.08, contatos, "trave");
-  for (const d of S.bonecos) colidir(b, d.c + 0.5, d.r + 0.5, CFG.R_BONECO, contatos, d);
+  if (b.y < 1 || b.y > 13) for (const gx of [CFG.GOL_E, CFG.GOL_D]) for (const gy of [0, 14]) colidir(b, gx, gy, 0.08, contatos, "trave");
+  for (const d of S.bonecos) colidir(b, d.c + 0.5, d.r + 0.5, raioDe(d), contatos, d);
   return null;
 }
 
 function colidir(b, cx, cy, raio, contatos, alvo) {
   const dx = b.x - cx, dy = b.y - cy, min = raio + CFG.R_BOLA;
-  const d = Math.hypot(dx, dy);
+  if (dx >= min || dx <= -min || dy >= min || dy <= -min) return;
+  const d = Math.sqrt(dx * dx + dy * dy);
   if (d >= min) return;
   const nx = d ? dx / d : 0, ny = d ? dy / d : 1;
   b.x = cx + nx * (min + 0.001); b.y = cy + ny * (min + 0.001);
@@ -916,7 +963,7 @@ function colidir(b, cx, cy, raio, contatos, alvo) {
 }
 
 const sobreposto = (x, y) => S.bonecos.find(d =>
-  Math.hypot(x - d.c - 0.5, y - d.r - 0.5) < CFG.R_BONECO + CFG.R_BOLA - 0.002);
+  Math.hypot(x - d.c - 0.5, y - d.r - 0.5) < raioDe(d) + CFG.R_BOLA - 0.002);
 
 /* Se a bola ficar espremida, leva-a ao ponto livre mais próximo */
 function escapeIfSqueezed(b) {
@@ -979,6 +1026,10 @@ function atualizarBola(dt) {
       log("Gol anulado: faltou o \"Coloque-se!\".");
       bolaFora(time, S.bola.x, S.bola.y);
       mostrarBanner("GOL ANULADO", 2000);
+    } else if (ev === golAFavor(time) && desviouNoAdversario(S.toques, time)) {
+      log("Gol anulado: a bola desviou no adversário.");
+      bolaFora(time, S.bola.x, S.bola.y);
+      mostrarBanner("GOL ANULADO: DESVIO", 2200);
     } else if (ev === "golCima") marcarGol("A");
     else if (ev === "golBaixo") marcarGol("B");
     else if (ev === "fora") bolaFora(time, S.bola.x, S.bola.y);
@@ -1096,11 +1147,108 @@ function circulo(g, x, y, r, cor, borda, esp) {
   if (borda) { g.strokeStyle = borda; g.lineWidth = esp || 0.05; g.stroke(); }
 }
 
+/* ====================== ESTÁDIOS (só cenário: não mudam o jogo) ====================== */
+const ESTADIOS = {
+  arena:    { nome: "Arena",          fundo: "#101014", piso: "#1f6e2c", grama: ["#2c8a34", "#3aa23c"], placa: "#0b0b0d", letra: "#ffd447", torcida: 1 },
+  classico: { nome: "Clássico",       fundo: "#7c776c", piso: "#3f6a33", grama: ["#4d7d3a", "#598b41"], placa: "#e9e6dd", letra: "#1b2a44", torcida: 0.6 },
+  noturno:  { nome: "Noturno",        fundo: "#070b18", piso: "#0f4a32", grama: ["#136040", "#18724b"], placa: "#132a63", letra: "#ffffff", torcida: 0.85, refletor: true },
+  varzea:   { nome: "Campinho",       fundo: "#3f6b2a", piso: "#9a6a3c", grama: ["#a8743f", "#b88249"], placa: "#6b4526", letra: "#fff3d6", torcida: 0.16, cerca: true },
+  simples:  { nome: "Sem estádio",    fundo: "#0b2013", grama: ["#176034", "#1c6b3b"] }
+};
+let estadio = "arena";
+try { const e = localStorage.getItem("fdEstadio"); if (Object.hasOwn(ESTADIOS, e)) estadio = e; } catch (_) {}
+
+const escudos = new Map();      // imagem do escudo de cada time, carregada uma vez
+function imagemDoEscudo(t) {
+  const u = uniforme(t), src = escudoDe({ ...u, nome: NOME[t], forma: u.forma || "classico" });
+  let img = escudos.get(src);
+  if (!img) {
+    img = new Image();
+    img.onload = () => { if (tela.ctx) redimensionar(); previaEstadio(); };
+    img.src = src;
+    escudos.set(src, img);
+  }
+  return img.complete && img.naturalWidth ? img : null;
+}
+
+/* Desenha o entorno do campo, dentro das margens que já existiam */
+function desenharEstadio(g, e) {
+  const L = -CFG.MX, T = -CFG.MY, W = 10 + 2 * CFG.MX, H = 14 + 2 * CFG.MY;
+  g.fillStyle = e.fundo; g.fillRect(L, T, W, H);
+  if (!e.piso) return;
+  let semente = 7;
+  const sorte = () => (semente = (semente * 16807) % 2147483647) / 2147483647;
+  const ax = 0.24, ay = 0.68, pb = 0.16;                  // faixa de escape e placas
+  // Arquibancada: fileiras de torcedores nas cores dos times
+  for (let y = T + 0.07; y < T + H; y += 0.13) for (let x = L + 0.07; x < L + W; x += 0.13) {
+    if (x > -ax - pb && x < 10 + ax + pb && y > -ay - pb && y < 14 + ay + pb) continue;
+    if (sorte() > e.torcida) continue;
+    const u = uniforme(y < 7 ? "B" : "A"), k = sorte();
+    circulo(g, x + sorte() * 0.04, y + sorte() * 0.04, 0.052, k < 0.5 ? u.c1 : k < 0.68 ? u.c2 : k < 0.84 ? "#f1ece0" : "#d8a06c");
+  }
+  g.fillStyle = e.piso; g.fillRect(-ax, -ay, 10 + 2 * ax, 14 + 2 * ay);
+  // Placas (ou cerca de madeira no campinho)
+  g.fillStyle = e.placa;
+  g.fillRect(-ax - pb, -ay - pb, 10 + 2 * (ax + pb), pb); g.fillRect(-ax - pb, 14 + ay, 10 + 2 * (ax + pb), pb);
+  g.fillRect(-ax - pb, -ay, pb, 14 + 2 * ay); g.fillRect(10 + ax, -ay, pb, 14 + 2 * ay);
+  if (e.cerca) {
+    g.fillStyle = "#c9975f";
+    for (let x = -ax - pb; x < 10 + ax + pb; x += 0.34) for (const y of [-ay - pb - 0.04, 14 + ay - 0.04]) g.fillRect(x, y, 0.07, pb + 0.08);
+    for (let y = -ay; y < 14 + ay; y += 0.34) for (const x of [-ax - pb - 0.04, 10 + ax - 0.04]) g.fillRect(x, y, pb + 0.08, 0.07);
+  }
+  g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = e.letra;
+  g.font = "900 0.13px system-ui,sans-serif";
+  const escrever = (txt, x, y, giro, max) => { g.save(); g.translate(x, y); g.rotate(giro); g.fillText(txt, 0, 0.005, max); g.restore(); };
+  const grito = t => ("VAI, " + NOME[t] + "!").toUpperCase();
+  if (!e.cerca) {
+    for (const y of [1.75, 5.25, 8.75, 12.25]) {
+      escrever("FUTDEBOL", -ax - pb / 2, y, -Math.PI / 2, 2.4);
+      escrever(grito(y < 7 ? "B" : "A"), 10 + ax + pb / 2, y, Math.PI / 2, 2.4);
+    }
+    for (const x of [1.7, 8.3]) { escrever(grito("B"), x, -ay - pb / 2, 0, 2.8); escrever(grito("A"), x, 14 + ay + pb / 2, 0, 2.8); }
+  }
+  // Bandeiras com o escudo de cada time
+  for (const [t, y] of [["B", 0.5], ["B", 4.2], ["A", 9.8], ["A", 13.5]]) for (const x of [-0.6, 10.6]) {
+    if (e.torcida < 0.3 && (y === 4.2 || y === 9.8)) continue;
+    g.fillStyle = "#fff"; g.fillRect(x - 0.18, y - 0.23, 0.36, 0.46);
+    const img = imagemDoEscudo(t);
+    if (img) g.drawImage(img, x - 0.16, y - 0.16, 0.32, 0.32);
+  }
+  // Refletores nos cantos
+  if (e.refletor) for (const x of [L, L + W]) for (const y of [T, T + H]) {
+    const luz = g.createRadialGradient(x, y, 0, x, y, 3.4);
+    luz.addColorStop(0, "#fffbe6cc"); luz.addColorStop(0.18, "#fff6c455"); luz.addColorStop(1, "#fff6c400");
+    g.fillStyle = luz; g.fillRect(L, T, W, H);
+  }
+}
+/* Miniatura ao lado do botão: o mesmo desenho do campo, em escala pequena */
+function previaEstadio() {
+  const cv = $("previaEstadio"), g = cv.getContext("2d");
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.scale(cv.width / (10 + 2 * CFG.MX), cv.height / (14 + 2 * CFG.MY));
+  g.translate(CFG.MX, CFG.MY);
+  desenharCampo(g);
+}
+function trocarEstadio() {
+  const nomes = Object.keys(ESTADIOS);
+  estadio = nomes[(nomes.indexOf(estadio) + 1) % nomes.length];
+  try { localStorage.setItem("fdEstadio", estadio); } catch (_) {}
+  mostrarEstadio();
+  redimensionar(); desenhar(ultimo);
+}
+function mostrarEstadio() {
+  $("btEstadioMenu").textContent = "🏟️ Estádio: " + ESTADIOS[estadio].nome;
+  previaEstadio();
+}
+
 function desenharCampo(g) {
-  g.fillStyle = "#0b2013"; g.fillRect(-CFG.MX, -CFG.MY, 10 + 2 * CFG.MX, 14 + 2 * CFG.MY);
+  const e = ESTADIOS[estadio];
+  desenharEstadio(g, e);
+  // Gramado em faixas de corte, com o quadriculado das casas por cima
   for (let c = 0; c < 10; c++) for (let r = 0; r < 14; r++) {
-    g.fillStyle = (c + r) % 2 ? "#176034" : "#1c6b3b";
+    g.fillStyle = e.piso ? e.grama[r % 2] : e.grama[(c + r) % 2 ? 0 : 1];
     g.fillRect(c, r, 1, 1);
+    if (e.piso && (c + r) % 2) { g.fillStyle = "#00000014"; g.fillRect(c, r, 1, 1); }
   }
   g.strokeStyle = "#ffffff30"; g.lineWidth = 0.022; g.beginPath();
   for (let c = 1; c < 10; c++) { g.moveTo(c, 0); g.lineTo(c, 14); }
@@ -1146,12 +1294,24 @@ function desenharMarcas(g, t) {
   }
 }
 
+/* Os bonecos deslizam até a casa nova (só o desenho; a regra já vale na hora) */
+const visual = new Map(), DESLIZE = 350;
+function posicaoAnimada(b) {
+  const x = b.c + 0.5, y = b.r + 0.5, agora = performance.now();
+  let a = visual.get(b.id);
+  if (!a || S.penaltis) visual.set(b.id, a = { x, y, de: [x, y], para: [x, y], t0: 0 });
+  if (a.para[0] !== x || a.para[1] !== y) { a.de = [a.x, a.y]; a.para = [x, y]; a.t0 = agora; }
+  const k = Math.min(1, (agora - a.t0) / DESLIZE), suave = k * k * (3 - 2 * k);
+  a.x = a.de[0] + (x - a.de[0]) * suave; a.y = a.de[1] + (y - a.de[1]) * suave;
+  return { x: a.x, y: a.y };
+}
 function desenharBonecos(g, t) {
   const dono = S.posse && S.fase !== "rolando" ? donoDaBola(S.posse) : null;
   for (const b of S.bonecos) {
     const solto = arrasto && arrasto.b === b;   // goleiro segue o dedo
-    const pos = solto ? limitarNaArea(b.time, arrasto.p.x + arrasto.dx, arrasto.p.y + arrasto.dy) : { x: b.c + 0.5, y: b.r + 0.5 };
-    const { x, y } = pos, R = CFG.R_BONECO;
+    const pos = solto ? limitarNaArea(b.time, arrasto.p.x + arrasto.dx, arrasto.p.y + arrasto.dy) : posicaoAnimada(b);
+    if (solto) visual.set(b.id, { ...pos, de: [pos.x, pos.y], para: [pos.x, pos.y], t0: 0 });   // solta sem deslizar de volta
+    const { x, y } = pos, R = raioDe(b);
     // Time da vez piscando (só um halo: o tamanho do boneco não muda)
     if (b.time === S.vez && !PARADAS.includes(S.fase) && S.fase !== "rolando" && Math.floor(t / 450) % 2 === 0) {
       circulo(g, x, y, R + 0.13, "#ffffff55", "#fff", 0.04);
@@ -1246,7 +1406,7 @@ function desenhar(t) {
 function textoDica() {
   const v = NOME[S.vez];
   switch (S.fase) {
-    case "prepen": return "Empate! Toque em Disputar pênaltis.";
+    case "prepen": return S.soPenaltis ? "Toque em Disputar pênaltis." : "Empate! Toque em Disputar pênaltis.";
     case "penal": return v + ": escolha o lado do chute.";
     case "pdef": return v + ": escolha o lado do goleiro.";
     case "mov": if (movimentosUsados() >= 3) return v + ": movimentos esgotados. Toque em Avançar Fase (ou Desfazer).";
@@ -1280,7 +1440,7 @@ function telaDeGol(time) {
 
 function atualizarStatus() {
   const parada = { pronto: ["AQUECIMENTO", S.prontos.A && S.prontos.B ? "toque em começar" : "aguardando formação"], intervalo: ["INTERVALO", "Time B dá a saída"],
-                   prepen: ["EMPATE", "decisão nos pênaltis"],
+                   prepen: S.soPenaltis ? ["PÊNALTIS", "5 cobranças para cada"] : ["EMPATE", "decisão nos pênaltis"],
                    fim: ["FIM DE JOGO", S.gols.A + " × " + S.gols.B] }[S.fase];
   const detalhe = { mov: movimentosUsados() >= 3 ? "avance a jogada" : "mova (" + (3 - movimentosUsados()) + ")",
     toque: "passe a bola", gk: "posicione o goleiro", chute: "finalize!", rolando: "bola rolando",
@@ -1298,7 +1458,8 @@ function atualizarHUD() {
   aplicarTimes();
   // Placar: online, "VOCÊ" fica sempre à esquerda
   const esq = ladoEsq(), dir = outro(esq);
-  $("golsA").textContent = S.gols[esq]; $("golsB").textContent = S.gols[dir];
+  const placar = t => (S.soPenaltis ? golsPen(t) : S.gols[t]);
+  $("golsA").textContent = placar(esq); $("golsB").textContent = placar(dir);
   placarTime("nomeEsq", esq, modo === "online" || modo === "ia" ? "VOCÊ" : "TIME A");
   placarTime("nomeDir", dir, modo === "online" ? "ADV" : modo === "ia" ? "IA" : "TIME B");
   const total = S.gols.A + S.gols.B;
@@ -1423,7 +1584,7 @@ function animarPenalti(dt) {
   S.tempo += dt;
   const k = Math.min(1, S.tempo / TEMPO_LANCE), baixo = S.vez === "B";
   const { bat, gk } = S.escolha, ladoGk = gk ?? 1, defendeu = bat === ladoGk;
-  const y0 = baixo ? 11.2 : 2.8, y1 = defendeu ? (baixo ? 13.25 : 0.75) : (baixo ? 14.4 : -0.4);
+  const y0 = baixo ? 11.2 : 2.8, y1 = defendeu ? (baixo ? 13.2 : 0.8) : (baixo ? 14.4 : -0.4);
   S.bola = novaBola(5 + (ALVO_X[bat] - 5) * k, y0 + (y1 - y0) * k);
   const goleiroAtual = S.bonecos.find(b => b.gk);
   goleiroAtual.c = 4.5 + (ALVO_X[ladoGk] - 5) * Math.min(1, k * 1.3);
@@ -1448,7 +1609,7 @@ function destacar(id, campo) {
 function registrar(ev, time) {
   const def = outro(time), gol = (ev === "golCima" || ev === "golBaixo");
   if (S.finalizacao) {
-    if (ev === golAFavor(time)) {
+    if (ev === golAFavor(time) && !desviouNoAdversario(S.toques, time)) {
       const desvio = [...S.toques].reverse().find(b => b.time === time);
       destacar(desvio ? desvio.id : S.autorChute, "gols");
     } else if (!gol) {
@@ -1476,8 +1637,8 @@ const vencedorFinal = () => S.vencedorPen || (S.gols.A === S.gols.B ? null : S.g
 function preencherFim() {
   const e = ladoEsq(), d = outro(e), v = vencedorFinal();
   $("fimTitulo").textContent = v ? "🏆 " + NOME[v] + " venceu!" : "Empate";
-  $("fimPlacar").textContent = S.gols[e] + " × " + S.gols[d];
-  $("fimPen").textContent = S.penaltis ? "Pênaltis: " + golsPen(e) + " × " + golsPen(d) : "";
+  $("fimPlacar").textContent = S.soPenaltis ? golsPen(e) + " × " + golsPen(d) : S.gols[e] + " × " + S.gols[d];
+  $("fimPen").textContent = !S.soPenaltis && S.penaltis ? "Pênaltis: " + golsPen(e) + " × " + golsPen(d) : "";
   const total = S.tempoPosse.A + S.tempoPosse.B, posseE = total ? Math.round(100 * S.tempoPosse[e] / total) : 50;
   const tabela = $("stats");
   tabela.textContent = "";
@@ -1490,10 +1651,16 @@ function preencherFim() {
     });
   };
   linha(NOME[e], "", NOME[d], "th");
+  if (S.soPenaltis) {
+    linha(S.penaltis[e].length, "Cobranças", S.penaltis[d].length);
+    linha(golsPen(e), "Convertidos", golsPen(d));
+    linha(S.penaltis[e].length - golsPen(e), "Perdidos", S.penaltis[d].length - golsPen(d));
+  } else {
   linha(posseE + "%", "Posse de bola", (100 - posseE) + "%");
   for (const [campo, rotulo] of [["chutes", "Chutes a gol"], ["defesas", "Defesas"]]) linha(S.stats[e][campo], rotulo, S.stats[d][campo]);
   linha(S.stats[e].certos + "/" + S.stats[e].passes, "Passes certos", S.stats[d].certos + "/" + S.stats[d].passes);
   linha(S.stats[e].tempos, "Tempo estourado", S.stats[d].tempos);
+  }
   const pontos = x => x.gols * 3 + x.defesas;
   const craque = Object.entries(S.destaques).sort((a, b) => pontos(b[1]) - pontos(a[1]))[0];
   if (craque) {
@@ -1609,13 +1776,15 @@ function caminho(b, alvo) {
 }
 
 /* ---------- simulação com a mesma física do jogo ---------- */
-function simular(ang, v, rastro) {
+function simular(ang, v, rastro, t = S.vez) {
   const b = { ...S.bola, vx: Math.cos(ang) * v, vy: Math.sin(ang) * v, saindo: false };
   let ev = null;
+  const toques = [];
   for (let n = 0; n < 2400 && !ev; n++) {
-    ev = passoBola(b, CFG.PASSO);
+    ev = passoBola(b, CFG.PASSO, toques);
     if (rastro && n % 12 === 0) rastro.push([b.x, b.y]);
   }
+  if (ev === golAFavor(t) && desviouNoAdversario(toques, t)) ev = "anulado";
   return { ev, x: b.x, y: b.y, ang, v };
 }
 const velocidade = f => 2 + f * (CFG.V_MAX - 2);
@@ -1632,7 +1801,7 @@ function angulosDeGol(t, finos) {
 function chutesDeGol(t, finos, forcas, parar, rastros) {
   const gols = [];
   for (const a of angulosDeGol(t, finos)) for (const f of forcas) {
-    const rastro = rastros ? [] : null, res = simular(a, velocidade(f), rastro);
+    const rastro = rastros ? [] : null, res = simular(a, velocidade(f), rastro, t);
     if (res.ev === golAFavor(t)) { res.rastro = rastro; gols.push(res); if (gols.length >= parar) return gols; }
   }
   return gols;
@@ -1692,11 +1861,11 @@ function disparar(res) {
 function melhorPasse(t) {
   let melhor = null;
   for (let i = 0; i < 96; i++) for (const f of [0.12, 0.22, 0.34, 0.48, 0.64, 0.82, 1]) {
-    const res = simular(i * Math.PI / 48, velocidade(f));
+    const res = simular(i * Math.PI / 48, velocidade(f), null, t);
     let nota;
     if (res.ev === golAFavor(outro(t))) nota = -1000;
     else if (res.ev === golAFavor(t)) nota = -200;            // gol sem Coloque-se é anulado
-    else if (res.ev === "fora") nota = -150;
+    else if (res.ev === "fora" || res.ev === "anulado") nota = -150;
     else {
       const k = casaDe(res.x, res.y), dono = bonecoEm(k.c, k.r);
       nota = avanco(t, res.y) * 6 - Math.abs(res.x - 5) * 1.5;
@@ -1713,6 +1882,13 @@ function melhorPasse(t) {
 }
 
 /* ---------- movimentos ---------- */
+/* Casas por onde cada boneco da IA passou há pouco: ela não volta para elas (evita o vai e volta) */
+const rastroIA = new Map();
+const jaEsteve = (b, d) => (rastroIA.get(b.id) || []).includes(d.c + "," + d.r);
+function andar(b, c, r) {
+  rastroIA.set(b.id, [...(rastroIA.get(b.id) || []), b.c + "," + b.r].slice(-4));
+  moverPara(b, c, r);
+}
 function irAteABola(livres, k) {
   const restam = S.fase === "disputa" ? 99 : 3 - movimentosUsados();
   const rotas = livres.map(b => ({ b, rota: caminho(b, k) }))
@@ -1720,7 +1896,7 @@ function irAteABola(livres, k) {
     .sort((x, y) => x.rota.passos - y.rota.passos || avanco(o2(x), x.b.r) - avanco(o2(y), y.b.r));
   if (!rotas.length) return false;
   const { b, rota } = rotas[0];
-  moverPara(b, rota.primeiro.c, rota.primeiro.r);
+  andar(b, rota.primeiro.c, rota.primeiro.r);
   return true;
 }
 const o2 = o => o.b.time;
@@ -1735,12 +1911,13 @@ function bloquear(livres) {
   for (const b of livres) {
     const atual = cortadas(b);
     for (const d of destinos(b)) {
+      if (jaEsteve(b, d)) continue;
       const ganho = cortadas(d) - atual;
       if (ganho > 0 && (!melhor || ganho > melhor.ganho)) melhor = { b, d, ganho };
     }
   }
   if (!melhor) return false;
-  moverPara(melhor.b, melhor.d.c, melhor.d.r);
+  andar(melhor.b, melhor.d.c, melhor.d.r);
   return true;
 }
 
@@ -1752,7 +1929,9 @@ function moverIA() {
   // 1) ganhar a casa da bola (no ataque libera o Coloque-se; na defesa impede o adversário)
   if (!naBola && irAteABola(livres, k)) return true;
   const atacando = S.posse === t;
-  if (esperta && !atacando && S.fase !== "disputa" && bloquear(livres)) return true;
+  // no posicionamento, cada boneco anda só uma vez por rodada: assim a IA usa três jogadores
+  const parados = S.fase === "disputa" ? livres : livres.filter(b => !S.movidos[b.id]);
+  if (esperta && !atacando && S.fase !== "disputa" && bloquear(parados)) return true;
   // 2) posicionamento: apoio à frente no ataque, muralha na defesa
   const fr = t === "B" ? 1 : -1, meuGol = t === "B" ? 0 : 13;
   const alvos = atacando
@@ -1760,14 +1939,23 @@ function moverIA() {
     : [[k.c, k.r - fr], [(k.c + 5) >> 1, (k.r + meuGol) >> 1], [k.c + (k.c < 5 ? 1 : -1), k.r - 2 * fr]];
   if (S.fase === "disputa") alvos.unshift([k.c, k.r]);
   let melhor = null;
-  for (const b of livres) for (const d of destinos(b)) for (const [c, r] of alvos) {
+  for (const b of parados) for (const d of destinos(b)) for (const [c, r] of alvos) {
+    if (S.fase !== "disputa" && jaEsteve(b, d)) continue;
     const dist = q => Math.hypot(q.c - clamp(c, 0, 9), q.r - clamp(r, 0, 13));
     const ganho = dist(b) - dist(d), nota = ganho - dist(d) * 0.15;
     if (ganho > 0 && (!melhor || nota > melhor.nota)) melhor = { b, d, nota };
   }
   if (!melhor && S.fase === "disputa") melhor = { b: livres[0], d: destinos(livres[0])[0] };
+  // sem alvo melhor: avança (ou recua) quem está longe da jogada
+  if (!melhor) for (const b of parados) for (const d of destinos(b)) {
+    const longe = distCasas(b, k), ganho = longe - distCasas(d, k);
+    if (ganho > 0 && longe > 1 && !jaEsteve(b, d) && (!melhor || longe > melhor.longe)) melhor = { b, d, longe };
+  }
+  // último recurso: sobe (no ataque) ou recua (na defesa) quem ainda não andou
+  if (!melhor) for (const b of parados) for (const d of destinos(b))
+    if ((d.r - b.r) * fr === (atacando ? 1 : -1) && !jaEsteve(b, d)) { melhor = { b, d }; break; }
   if (!melhor) return false;
-  moverPara(melhor.b, melhor.d.c, melhor.d.r);
+  andar(melhor.b, melhor.d.c, melhor.d.r);
   return true;
 }
 
@@ -1781,7 +1969,7 @@ function jogadaIA() {
     case "penal": case "pdef": return penaltiIA();
     case "mov": {
       if (vaiFinalizar()) return finalizar();
-      if (S.posse !== t) { ajustarGoleiro(); if (movimentosUsados() >= 3 || !moverIA()) avancar(); return; }
+      if (S.posse !== t) { if (!movimentosUsados()) ajustarGoleiro(); if (movimentosUsados() >= 3 || !moverIA()) avancar(); return; }
       if (movimentosUsados() < 3 && moverIA()) return;
       return avancar();
     }
@@ -1796,7 +1984,7 @@ function jogadaIA() {
       const gols = chutesDeGol(t, 30, [0.4, 0.55, 0.7, 0.85, 1], 12);
       if (!gols.length) return disparar(melhorPasse(t));
       // prefere o gol com mais folga (vizinhos também entram)
-      const folga = g => [-0.02, -0.01, 0.01, 0.02].filter(d => simular(g.ang + d, g.v).ev === golAFavor(t)).length;
+      const folga = g => [-0.02, -0.01, 0.01, 0.02].filter(d => simular(g.ang + d, g.v, null, t).ev === golAFavor(t)).length;
       return disparar(gols.map(g => ({ g, f: folga(g) })).sort((a, b) => b.f - a.f)[0].g);
     }
     case "gk": ajustarGoleiro(); return avancar();
@@ -1812,8 +2000,8 @@ function pensarIA() {
   const chave = [S.fase, S.etapa, S.disputa].join("|"), agora = Date.now();
   if (chave !== iaChave) { iaChave = chave; iaQuando = agora + 800; return; }
   if (agora < iaQuando) return;
-  iaQuando = agora + 600;                         // pausa para você acompanhar
   agir(jogadaIA);
+  iaQuando = Date.now() + 550;                    // pausa contada depois de calcular, para o deslize terminar
 }
 
 /* ====================== REDE ====================== */
@@ -1829,7 +2017,7 @@ const pacote = () => ({ bonecos: S.bonecos, bola: S.bola, gols: S.gols, posse: S
   finalizacao: S.finalizacao,
   times: S.times, formacoes: S.formacoes, prontos: S.prontos,
   etapa: S.etapa, vez: S.vez, movidos: S.movidos, disputa: S.disputa,
-  penaltis: S.penaltis, escolha: S.escolha, motivoPen: S.motivoPen, vencedorPen: S.vencedorPen, revanche: S.revanche,
+  soPenaltis: S.soPenaltis, penaltis: S.penaltis, escolha: S.escolha, motivoPen: S.motivoPen, vencedorPen: S.vencedorPen, revanche: S.revanche,
   stats: S.stats, tempoPosse: S.tempoPosse, destaques: S.destaques, autorChute: S.autorChute,
   log: [...$("log").children].slice(0, 40).map(li => li.textContent) });
 /* Com a bola rolando, a posição não conta como mudança */
@@ -1842,6 +2030,7 @@ function aplicar(estado) {
   for (const t of ["A", "B"]) NOME[t] = resto.times[t]?.nome || "Time " + t;
   if (S.gols.A + S.gols.B < resto.gols.A + resto.gols.B) bip(784, 0.35);
   Object.assign(S, resto, { sel: null, hist: [], toques: [], resto: 0, tempo: 0 });
+  soPen = !!S.soPenaltis;
   mira = null; arrasto = null;
   $("log").textContent = "";
   linhas.slice().reverse().forEach(log);
@@ -1915,9 +2104,14 @@ function telaDeEspera() {
   }
 }
 
+/* Em pré-visualizações (arquivo aberto dentro de outro app) o navegador não deixa mudar o endereço */
+function trocarEndereco(url) {
+  try { history.replaceState(null, "", url); } catch (_) {}
+}
+
 function entrarSala(codigo) {
   modo = "online"; SALA = codigo; eu = null; ver = 0; jogadores = 0; enviando = false;
-  history.replaceState(null, "", "?sala=" + SALA);
+  trocarEndereco("?sala=" + SALA);
   totalGols = 0;
   novaPartida();
   assinatura = "";
@@ -1936,12 +2130,14 @@ function jogarOffline(tipo) {
 
 function sairParaMenu() {
   if (fonte) fonte.close();
-  fonte = null; eu = null; jogadores = 0; modo = "menu";
+  fonte = null; eu = null; jogadores = 0; modo = "menu"; soPen = false;
+  $("penCampo").hidden = true;
   clearTimeout(timerEspera);
-  history.replaceState(null, "", location.pathname);
+  trocarEndereco(location.pathname);
   totalGols = 0;
   novaPartida();
   $("espera").hidden = true; $("config").hidden = true; $("menu").hidden = false;
+  previaEstadio();
 }
 
 function abrirConfig() {
@@ -1950,27 +2146,47 @@ function abrirConfig() {
   $("config").hidden = false;
 }
 
+/* Confirmação no próprio botão: alguns navegadores bloqueiam a caixa confirm() e o botão parecia não funcionar */
+function comConfirmacao(id, fn) {
+  const bt = $(id), rotulo = bt.textContent;
+  let timer = 0;
+  const voltar = () => { clearTimeout(timer); timer = 0; bt.textContent = rotulo; };
+  bt.addEventListener("click", seguro(() => {
+    if (timer) { voltar(); return fn(); }
+    bt.textContent = "Toque de novo para confirmar";
+    timer = setTimeout(voltar, 3000);
+  }));
+  $("btFechar").addEventListener("click", voltar);
+}
+
 function iniciarTelas() {
   const clique = (id, fn) => $(id).addEventListener("click", seguro(fn));
-  clique("btCriar", () => entrarSala(aleatorio()));
-  clique("btOffline", () => jogarOffline("offline"));
-  clique("btIA", () => jogarOffline("ia"));
+  const partida = (pen, fn) => () => { soPen = pen; fn(); };
+  clique("btCriar", partida(false, () => entrarSala(aleatorio())));
+  clique("btOffline", partida(false, () => jogarOffline("offline")));
+  clique("btIA", partida(false, () => jogarOffline("ia")));
+  clique("btPenaltis", () => ($("penCampo").hidden = !$("penCampo").hidden));
+  clique("btPenIA", partida(true, () => jogarOffline("ia")));
+  clique("btPenOnline", partida(true, () => entrarSala(aleatorio())));
   clique("btNivel", () => {
     nivel = (nivel + 1) % NIVEIS.length;
-    $("btNivel").textContent = "🤖 IA: " + NIVEIS[nivel].nome;
+    marcarNivel();
   });
   clique("btCodigo", () => { $("codigoCampo").hidden = false; $("inCodigo").focus(); });
   clique("btEntrar", () => {
     const codigo = $("inCodigo").value.trim().toLowerCase();
     if (!CODIGO.test(codigo)) return void ($("avisoMenu").textContent = "Digite o código completo da sala.");
     $("avisoMenu").textContent = "";
+    soPen = false;                              // o tipo de disputa vem da sala
     entrarSala(codigo);
   });
   clique("btCancelar", sairParaMenu);
-  clique("btMenu", () => { if (confirm("Sair da partida?")) sairParaMenu(); });
+  comConfirmacao("btMenu", sairParaMenu);
   clique("btConfig", abrirConfig);
   clique("btConfigMenu", abrirConfig);
   clique("btPerfil", abrirPerfil);
+  clique("btEstadioMenu", trocarEstadio);
+  mostrarEstadio();
   montarPerfil();
   clique("btFechar", () => ($("config").hidden = true));
   clique("btVibra", () => {
@@ -2026,11 +2242,11 @@ try {
   $("btVerCampo").addEventListener("click", () => { fimFechado = true; $("fim").hidden = true; });
   $("btFimMenu").addEventListener("click", seguro(sairParaMenu));
   document.addEventListener("pointerdown", ligarAudio);        // o celular só libera o som após um toque
-  $("btReiniciar").addEventListener("click", seguro(() => {
-    if ((modo === "offline" || modo === "ia" || eu) && confirm("Reiniciar a partida?")) {
+  comConfirmacao("btReiniciar", () => {
+    if (modo === "offline" || modo === "ia" || eu) {
       totalGols = 0; novaPartida(); atualizarHUD(); $("config").hidden = true;
     }
-  }));
+  });
   $("btSom").addEventListener("click", () => {
     somLigado = !somLigado;
     $("btSom").textContent = somLigado ? "🔊 Som: ligado" : "🔇 Som: desligado";
