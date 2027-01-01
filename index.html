@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#5a141c">
+<meta name="mobile-web-app-capable" content="yes">
 <title>FutDebol — Protótipo</title>
 <style>
   :root { --bordo:#7a1b27; --azul:#1d5fd1; --fundo:#08131f; --painel:#112235; --texto:#f4f7fb; --suave:#93a6bb; --ouro:#ffd447; --verde:#18a455; }
@@ -61,6 +62,10 @@
   .escolha-estadio { display:flex; gap:8px; align-items:center; }
   .escolha-estadio button { flex:1; min-width:0; align-self:stretch; }
   canvas#previaEstadio { width:92px; height:129px; flex:none; border-radius:10px; border:1px solid #ffffff44; cursor:default; touch-action:auto; }
+
+  #tutDesenho { width:100%; height:auto; background:#1f6e2c; border-radius:12px; }
+  #tutTexto { text-align:left; padding-left:18px; font-size:15px; line-height:1.4; display:flex; flex-direction:column; gap:6px; min-height:106px; }
+  .tut-botoes { display:flex; gap:8px; } .tut-botoes button:disabled { visibility:hidden; }
 
   /* Telas sobrepostas */
   .tela { position:fixed; inset:0; z-index:10; display:flex; overflow:auto; padding:22px; background:#06101acc; backdrop-filter:blur(7px); -webkit-backdrop-filter:blur(7px); transition:opacity .35s; }
@@ -158,6 +163,7 @@
       <input id="inCodigo" maxlength="24" placeholder="código" autocapitalize="none" autocomplete="off" spellcheck="false">
       <button class="grande verde" id="btEntrar">Entrar</button>
     </div>
+    <button class="grande" id="btTutorialMenu">❓ Como jogar</button>
     <button class="grande" id="btPerfil">👕 Personalizar meu time</button>
     <div class="escolha-estadio">
       <button class="grande" id="btEstadioMenu">🏟️ Estádio</button>
@@ -217,7 +223,9 @@
     <h2>Configuração</h2>
     <button class="grande" id="btSom">🔊 Som: ligado</button>
     <button class="grande" id="btNivel">🤖 IA: Mestre</button>
+    <button class="grande" id="btTela">⛶ Tela cheia: ligada</button>
     <button class="grande" id="btVibra">📳 Vibração: ligada</button>
+    <button class="grande so-jogo" id="btTutorial">❓ Como jogar</button>
     <button class="grande so-jogo" id="btConvite">🔗 Convidar</button>
     <button class="grande so-jogo" id="btReiniciar">↺ Reiniciar Partida</button>
     <button class="grande so-jogo" id="btMenu">Voltar ao menu</button>
@@ -235,6 +243,19 @@
     <button class="grande verde" id="btRevanche">🔁 Revanche</button>
     <button class="grande" id="btVerCampo">Ver o campo</button>
     <button class="grande discreto" id="btFimMenu">Voltar ao menu</button>
+  </div>
+</div>
+<div class="tela" id="tutorial" hidden style="z-index:11">
+  <div class="caixa cartao">
+    <p class="aviso" id="tutPasso" style="color:var(--suave)"></p>
+    <h2 id="tutTitulo"></h2>
+    <svg id="tutDesenho" viewBox="0 0 200 120" aria-hidden="true"></svg>
+    <ul id="tutTexto"></ul>
+    <div class="tut-botoes">
+      <button class="grande" id="tutVoltar">◀ Voltar</button>
+      <button class="grande verde" id="tutProximo">Próximo ▶</button>
+    </div>
+    <button class="grande discreto" id="tutPular">Fechar</button>
   </div>
 </div>
 <div id="gol"><b>GOOOL!</b></div>
@@ -255,10 +276,10 @@ const CFG = {
   V_SAIDA: 4,                   // acima disso a bola cruza a linha; abaixo, quica
   PASSO: 1 / 480,               // sub-passo fixo (8 por quadro a 60 Hz)
   DIAGONAL: true,               // movimento também na diagonal
-  ZONA_MORTA: 0.45, ARRASTE_MAX: 3.5,
+  ZONA_MORTA: 0.45, ARRASTE_MAX: 4.5, SUAVIZA: 0.35,  // mira menos sensível
   CICLOS_IMPASSE: 4,
   DURACAO_TEMPO: 300,           // segundos por tempo (2 tempos)
-  T_MOV: 10, T_CHUTE: 10, T_PENAL: 5
+  T_MOV: 10, T_CHUTE: 15, T_PENAL: 5
 };
 const NOME = { A: "Time A", B: "Time B" };
 const COR  = { A: "#7a1b27", B: "#1d5fd1" };
@@ -889,7 +910,7 @@ function relogios() {
   const nova = chave !== S.chave;
   if (nova) { S.chave = chave; S.turno = limiteDaJogada(); }
 
-  const correndo = !PARADAS.includes(S.fase) && (modo !== "online" || jogadores === 2);
+  const correndo = !PARADAS.includes(S.fase) && (modo === "online" ? jogadores === 2 : $("tutorial").hidden);
   if (correndo && S.fase !== "form" && !S.penaltis) {
     S.resta -= dt;
     if (S.posse) S.tempoPosse[S.posse] += dt;
@@ -1101,8 +1122,10 @@ function aoPressionar(e) {
   moverPara(S.sel, c, r);
 }
 
+/* A mira acompanha o dedo aos poucos, filtrando tremidas */
+const suavizar = p => ({ x: mira.x + (p.x - mira.x) * CFG.SUAVIZA, y: mira.y + (p.y - mira.y) * CFG.SUAVIZA });
 function aoArrastar(e) {
-  if (mira) mira = paraMundo(e);
+  if (mira) mira = suavizar(paraMundo(e));
   if (arrasto) arrasto.p = paraMundo(e);
 }
 
@@ -1117,7 +1140,7 @@ function aoSoltar(e) {
     return;
   }
   if (!mira) return;
-  mira = paraMundo(e);
+  mira = suavizar(paraMundo(e));       // o dedo escorregando ao soltar quase não muda a mira
   const m = forcaMira();
   mira = null;
   if (m.v) chutar(m.ux * m.v, m.uy * m.v);
@@ -1146,6 +1169,68 @@ function circulo(g, x, y, r, cor, borda, esp) {
   if (cor) { g.fillStyle = cor; g.fill(); }
   if (borda) { g.strokeStyle = borda; g.lineWidth = esp || 0.05; g.stroke(); }
 }
+
+/* ====================== TELA CHEIA ====================== */
+/* O navegador só permite entrar em tela cheia a partir de um toque: fazemos isso no primeiro */
+let telaCheia = true;
+try { telaCheia = localStorage.getItem("fdTela") !== "0"; } catch (_) {}
+function entrarTelaCheia() {
+  const el = document.documentElement;
+  if (!telaCheia || document.fullscreenElement || !el.requestFullscreen) return;
+  try { el.requestFullscreen({ navigationUI: "hide" }).catch(() => {}); } catch (_) {}
+}
+function rotuloTela() { $("btTela").textContent = "⛶ Tela cheia: " + (telaCheia ? "ligada" : "desligada"); }
+function alternarTelaCheia() {
+  telaCheia = !telaCheia;
+  try { localStorage.setItem("fdTela", telaCheia ? "1" : "0"); } catch (_) {}
+  rotuloTela();
+  if (telaCheia) entrarTelaCheia();
+  else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+}
+
+/* ====================== COMO JOGAR ====================== */
+/* Desenhos simples: jogador azul/vermelho, bola, casas e setas */
+const dj = (x, y, cor, n) => `<circle cx="${x}" cy="${y}" r="11" fill="${cor}" stroke="#fff" stroke-width="2"/><text x="${x}" y="${y + 4}">${n || ""}</text>`;
+const db = (x, y) => `<circle cx="${x}" cy="${y}" r="7" fill="#fff" stroke="#000" stroke-width="2"/><circle cx="${x}" cy="${y}" r="2"/>`;
+const ds = (x1, y1, x2, y2) => {
+  const a = Math.atan2(y2 - y1, x2 - x1), p = d => (x2 - 9 * Math.cos(a + d)) + "," + (y2 - 9 * Math.sin(a + d));
+  return `<path d="M${x1} ${y1}L${x2} ${y2}M${p(0.5)}L${x2} ${y2}L${p(-0.5)}" fill="none" stroke="#ffd447" stroke-width="3"/>`;
+};
+const dq = (x, y, w, h) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="none" stroke="#fff" stroke-width="2"/>`;
+const dt = (x, y, t, tam) => `<text x="${x}" y="${y}" style="font-size:${tam || 13}px">${t}</text>`;
+const AZ = "#1d5fd1", VM = "#a3202e", GK = "#e07b00";
+const GOL_DESENHO = dq(70, 4, 60, 12) + dq(45, 16, 110, 40);
+
+const TUTORIAL = [
+  ["O jogo", ["11 contra 11, em <b>2 tempos de 5 minutos</b>.", "Vence quem fizer mais gols.", "Empatou? Decide nos <b>pênaltis</b>."],
+    dq(20, 8, 160, 104) + `<path d="M100 8V112" stroke="#fff" stroke-width="2"/>` + dq(86, 46, 28, 28) + db(100, 60) + dj(60, 40, VM, 9) + dj(60, 82, VM, 7) + dj(140, 40, AZ, 5) + dj(140, 82, AZ, 8)],
+  ["Movimentos", ["Cada time tem <b>3 movimentos</b> por rodada.", "<b>1 boneco</b> anda até 3 casas, ou <b>3 bonecos</b> andam 1 casa.", "Vale diagonal, sem pular ninguém.", "Quem tem a bola move primeiro. <b>10 segundos</b>."],
+    [0, 1, 2, 3].map(i => dq(20 + i * 40, 40, 40, 40)).join("") + dj(40, 60, VM, 7) + ds(54, 60, 166, 60) + dt(100, 100, "até 3 casas")],
+  ["Passe", ["Depois que os dois se movem, quem tem a bola dá o <b>peteleco</b>.", "Puxe a bola para trás e solte. Você tem <b>15 segundos</b> para passar ou chutar.", "Passe <b>não vale gol</b>."],
+    dj(45, 85, VM, 10) + db(75, 72) + ds(75, 72, 150, 35) + dj(165, 30, VM, 9) + `<path d="M75 72L48 85" stroke="#fff" stroke-width="3" stroke-dasharray="4 4"/>` + dt(60, 112, "puxe e solte")],
+  ["Posse de bola", ["A bola parou na casa do <b>seu boneco</b>: é sua.", "Na casa do <b>adversário</b>: é dele.", "Casa <b>vazia</b>: disputa! Cada um move 1 casa até alguém chegar."],
+    dq(15, 30, 50, 50) + dq(75, 30, 50, 50) + dq(135, 30, 50, 50) + dj(32, 55, VM) + db(52, 55) + dj(92, 55, AZ) + db(112, 55) + db(160, 55) + dt(40, 100, "sua") + dt(100, 100, "dele") + dt(160, 100, "disputa")],
+  ["Coloque-se!", ["Para chutar, a bola precisa estar na casa do seu boneco, <b>no campo de ataque</b>.", "Aperte <b>⚽ Coloque-se!</b>", "O adversário posiciona o goleiro e você chuta."],
+    GOL_DESENHO + dj(112, 26, GK, 1) + dj(82, 96, VM, 11) + db(90, 78) + ds(90, 74, 86, 12)],
+  ["Gol válido?", ["Só depois do <b>Coloque-se!</b>", "Desviou em <b>adversário</b>: anulado.", "Desviou no <b>goleiro</b> ou no seu time: <b>vale</b>."],
+    GOL_DESENHO + ds(40, 90, 90, 58) + dj(100, 52, AZ, 4) + db(40, 90) + dt(100, 112, "desvio no adversário ❌", 12)],
+  ["Goleiro", ["<b>Arraste</b> o goleiro livremente dentro da grande área.", "Só na sua vez.", "Não gasta movimentos."],
+    GOL_DESENHO + dj(75, 36, GK, 1) + ds(90, 36, 130, 36) + ds(130, 46, 90, 46)],
+  ["Tempo e pênaltis", ["Estourou o tempo: <b>perde a vez</b>.", "Pênalti: batedor e goleiro escolhem ⬅️ ⬆️ ➡️ em <b>5 segundos</b>.", "Mesmo lado: <b>defesa</b>. Lado diferente: <b>gol</b>."],
+    GOL_DESENHO + dj(122, 22, GK, 1) + db(100, 76) + ds(96, 70, 80, 18) + dt(55, 105, "⬅️", 20) + dt(100, 105, "⬆️", 20) + dt(145, 105, "➡️", 20)]
+];
+let passo = 0;
+function mostrarPasso(n) {
+  passo = clamp(n, 0, TUTORIAL.length - 1);
+  const [titulo, linhas, desenho] = TUTORIAL[passo];
+  $("tutPasso").textContent = (passo + 1) + " de " + TUTORIAL.length;
+  $("tutTitulo").textContent = titulo;
+  $("tutDesenho").innerHTML = '<g fill="#fff" font-size="12" font-weight="900" text-anchor="middle">' + desenho.replace(/<circle([^>]*)r="2"\/>/g, '<circle$1r="2" fill="#000"/>') + "</g>";
+  $("tutTexto").innerHTML = linhas.map(l => "<li>" + l + "</li>").join("");
+  $("tutVoltar").disabled = passo === 0;
+  $("tutProximo").textContent = passo === TUTORIAL.length - 1 ? "Entendi ✔" : "Próximo ▶";
+}
+function abrirTutorial() { $("config").hidden = true; mostrarPasso(0); $("tutorial").hidden = false; }
 
 /* ====================== ESTÁDIOS (só cenário: não mudam o jogo) ====================== */
 const ESTADIOS = {
@@ -1993,7 +2078,7 @@ function jogadaIA() {
 }
 
 function pensarIA() {
-  if (modo !== "ia" || S.vez !== iaLado || S.fase === "rolando" || PARADAS.includes(S.fase) || !$("config").hidden) {
+  if (modo !== "ia" || S.vez !== iaLado || S.fase === "rolando" || PARADAS.includes(S.fase) || !$("config").hidden || !$("tutorial").hidden) {
     iaChave = "";
     return;
   }
@@ -2136,7 +2221,7 @@ function sairParaMenu() {
   trocarEndereco(location.pathname);
   totalGols = 0;
   novaPartida();
-  $("espera").hidden = true; $("config").hidden = true; $("menu").hidden = false;
+  $("espera").hidden = true; $("config").hidden = true; $("tutorial").hidden = true; $("menu").hidden = false;
   previaEstadio();
 }
 
@@ -2185,6 +2270,16 @@ function iniciarTelas() {
   clique("btConfig", abrirConfig);
   clique("btConfigMenu", abrirConfig);
   clique("btPerfil", abrirPerfil);
+  clique("btTutorial", abrirTutorial);
+  clique("btTela", alternarTelaCheia);
+  rotuloTela();
+  if (!document.documentElement.requestFullscreen) $("btTela").hidden = true;
+  if (window.matchMedia("(pointer: coarse)").matches)       // só em celular e tablet
+    document.addEventListener("pointerup", e => { if (e.target.id !== "btTela") entrarTelaCheia(); });
+  clique("btTutorialMenu", abrirTutorial);
+  clique("tutVoltar", () => mostrarPasso(passo - 1));
+  clique("tutProximo", () => (passo === TUTORIAL.length - 1 ? ($("tutorial").hidden = true) : mostrarPasso(passo + 1)));
+  clique("tutPular", () => ($("tutorial").hidden = true));
   clique("btEstadioMenu", trocarEstadio);
   mostrarEstadio();
   montarPerfil();
